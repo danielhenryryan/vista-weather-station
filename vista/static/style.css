@@ -1,0 +1,84 @@
+/* Same rules as the OLED: two colors, hard pixels, no gradients, no gray. */
+@font-face { font-family: "Pix"; src: url("/static/Silkscreen-Regular.ttf"); font-display: block; }
+@font-face { font-family: "PixBold"; src: url("/static/Silkscreen-Bold.ttf"); font-display: block; }
+
+:root { --on: #fff; --off: #000; --px: 2px; }
+* { box-sizing: border-box; margin: 0; }
+html { background: var(--off); color: var(--on); }
+body {
+  font: 16px/1.3 "Pix", ui-monospace, monospace;
+  letter-spacing: 0;
+  -webkit-font-smoothing: none; font-smooth: never;
+  -webkit-tap-highlight-color: transparent;
+}
+main { max-width: 430px; margin: 0 auto; padding: 16px 14px 48px; }
+
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
+h1 { font: 32px/1 "PixBold", monospace; letter-spacing: 2px; }
+h2 { font: 16px/1 "PixBold", monospace; letter-spacing: 1px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: var(--px) solid var(--on); }
+/* "dim" text is dithered, not gray: every other pixel row is knocked out */
+.dim { font-size: 14px; }
+#status { text-align: right; font-size: 16px; }
+
+section, footer { border: var(--px) solid var(--on); border-radius: 18px; padding: 14px; margin-top: 14px; }
+footer { border-style: dashed; }
+section > * + *, footer > * + * { margin-top: 12px; }
+
+/* the device */
+.device { padding: 14px 14px 12px; }
+.glass { border: var(--px) solid var(--on); border-radius: 999px; padding: 16px 44px; }
+#screen { display: block; width: 100%; height: auto; image-rendering: pixelated; image-rendering: crisp-edges; }
+.keys { display: flex; justify-content: center; gap: 22px; }
+.keys button { width: 64px; height: 44px; border-radius: 999px; font: 18px/1 system-ui, sans-serif; padding: 0; }
+
+button, input[type=text], input[type=password], input[type=time] {
+  font: inherit; letter-spacing: inherit; color: var(--on); background: var(--off);
+  border: var(--px) solid var(--on); border-radius: 10px; padding: 8px 12px; min-height: 44px;
+  -webkit-appearance: none; appearance: none;
+}
+button { cursor: pointer; text-transform: uppercase; touch-action: manipulation; }
+button:active, button.on { background: var(--on); color: var(--off); }
+button:focus-visible, input:focus-visible { outline: var(--px) dashed var(--on); outline-offset: 3px; }
+input::placeholder { color: var(--on); opacity: 1; -webkit-mask: repeating-linear-gradient(#000 0 2px, transparent 2px 3px); }
+input[type=time] { color-scheme: dark; }
+.wide { width: 100%; }
+.times input { padding: 8px 6px; text-align: center; }
+.times input::-webkit-calendar-picker-indicator { display: none; }
+
+.row { display: flex; gap: 10px; align-items: center; }
+.row input { flex: 1; min-width: 0; }
+.value { font: 16px/1.2 "PixBold", monospace; overflow-wrap: anywhere; }
+
+.seg { display: flex; }
+.seg button { flex: 1; border-radius: 0; margin-left: calc(-1 * var(--px)); padding: 8px 4px; }
+.seg button:first-child { border-radius: 10px 0 0 10px; margin-left: 0; }
+.seg button:last-child { border-radius: 0 10px 10px 0; }
+
+.list:empty { display: none; }
+.list > * { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
+.list > * + * { margin-top: 8px; }
+.list .grow { flex: 1; }
+.list .mini { min-height: 36px; width: 40px; padding: 0; font: 14px/1 system-ui, sans-serif; }
+.list .mini:disabled { border-style: dashed; }
+.list .sig { letter-spacing: 0; }
+
+/* check box: an empty or filled square */
+.check { display: flex; align-items: center; gap: 12px; min-height: 36px; cursor: pointer; }
+.check input { position: absolute; opacity: 0; pointer-events: none; }
+.check i { width: 22px; height: 22px; border: var(--px) solid var(--on); flex: none; }
+.check input:checked + i { background: var(--on); box-shadow: inset 0 0 0 3px var(--off); }
+.check input:focus-visible + i { outline: var(--px) dashed var(--on); outline-offset: 3px; }
+
+.step b { font: 24px/1 "PixBold", monospace; min-width: 44px; text-align: center; }
+.step button { width: 44px; padding: 0; }
+
+.slide { display: block; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 44px; background: transparent; display: block; }
+input[type=range]::-webkit-slider-runnable-track { height: 10px; border: var(--px) solid var(--on); background: repeating-linear-gradient(90deg, var(--on) 0 2px, var(--off) 2px 6px); }
+input[type=range]::-moz-range-track { height: 6px; border: var(--px) solid var(--on); background: repeating-linear-gradient(90deg, var(--on) 0 2px, var(--off) 2px 6px); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 30px; margin-top: -12px; background: var(--on); border: 0; border-radius: 0; }
+input[type=range]::-moz-range-thumb { width: 18px; height: 30px; background: var(--on); border: 0; border-radius: 0; }
+
+#toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: var(--on); color: var(--off);
+  padding: 6px 16px; border-radius: 999px; font: 16px/1.3 "PixBold", monospace; white-space: nowrap; }
+[hidden] { display: none !important; }

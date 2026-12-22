@@ -1,0 +1,162 @@
+"""Phone-friendly settings page and its small JSON API."""
+import logging
+import threading
+import time
+
+from flask import Flask, Response, jsonify, render_template, request
+
+from . import config, update, weather, wifi
+
+
+def create(app):
+    web = Flask(__name__)
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    web.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
+    busy = threading.Lock()
+
+    def body():
+        # JSON-only bodies: a plain cross-site form cannot post to these routes
+        if not request.is_json:
+            return None
+        data = request.get_json(silent=True)
+        return data if isinstance(data, dict) else None
+
+    def state():
+        d = app.updater.data
+        return {
+            "config": config.get(),
+            "all_screens": [{"id": s, "name": config.SCREEN_NAMES[s]} for s in config.ALL_SCREENS],
+            "status": {
+                "temp": round(d["temp"]) if d else None,
+                "label": d["label"] if d else None,
+                "updated_min": int((time.time() - d["fetched"]) / 60) if d else None,
+                "error": app.updater.error,
+                "wifi": wifi.current(), "ip": wifi.ip(), "setup": app.setup,
+                "sensor": app.indoor is not None, "screen": app.display.hw, "paused": app.paused,
+                "speaker": app.sound.hw,
+                "alert": (app._alerts(config.get(), d) or [{}])[0].get("event"),
+                "version": update.version(), "update_offer": app.offer[0] if app.offer else None,
+                "update_failed": update.failed(),
+            },
+        }
+
+    @web.get("/")
+    def index():
+        return render_template("index.html")
+
+    @web.get("/api/state")
+    def get_state():
+        return jsonify(state())
+
+    @web.post("/api/config")
+    def set_config():
+        data = body()
+        if data is None:
+            return jsonify(error="JSON body expected"), 400
+        config.update(data)
+        return jsonify(state())
+
+    @web.get("/screen.png")
+    def screen():
+        r = Response(app.display.png(), mimetype="image/png")
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @web.post("/api/button")
+    def button():
+        data = body() or {}
+        if data.get("name") not in ("left", "select", "right"):
+            return jsonify(error="unknown button"), 400
+        app.press(data["name"], float(data.get("held") or 0))
+        return jsonify(ok=True)
+
+    @web.get("/api/geocode")
+    def geocode():
+        q = (request.args.get("q") or "").strip()[:60]
+        if len(q) < 2:
+            return jsonify(results=[])
+        try:
+            return jsonify(results=weather.geocode(q))
+        except Exception as e:
+            return jsonify(results=[], error=str(e)[:100])
+
+    @web.post("/api/refresh")
+    def refresh():
+        if body() is None:
+            return jsonify(error="JSON body expected"), 400
+        app.updater.refresh()
+        return jsonify(ok=True)
+
+    @web.post("/api/sound")
+    def sound_test():
+        if body() is None:
+            return jsonify(error="JSON body expected"), 400
+        app.sound.chime()
+        return jsonify(ok=True, speaker=app.sound.hw)
+
+    @web.post("/api/update")
+    def upload_update():
+        # The custom header keeps other web sites from posting a file here. The install itself
+        # still needs someone to press the middle button on the station.
+        if request.headers.get("X-Vista") != "1" or "file" not in request.files:
+            return jsonify(error="Choose an update file first"), 400
+        if not busy.acquire(blocking=False):
+            return jsonify(error="Another update is being checked"), 409
+        try:
+            version = update.stage(request.files["file"].stream)
+        except update.UpdateError as e:
+            return jsonify(error=str(e)), 400
+        except Exception as e:
+            return jsonify(error="Update failed: %s" % str(e)[:80]), 500
+        finally:
+            busy.release()
+        app.offer_update(version)
+        return jsonify(ok=True, version=version)
+
+    @web.post("/api/update/check")
+    def check_update():
+        """Ask GitHub for the latest release; if it is newer, download and test it, then offer it."""
+        if body() is None:
+            return jsonify(error="JSON body expected"), 400
+        if not busy.acquire(blocking=False):
+            return jsonify(error="Another update is being checked"), 409
+        try:
+            found = update.check()
+            if not found or not found["newer"]:
+                return jsonify(ok=True, newer=False, version=found["version"] if found else None)
+            version = update.fetch(found["zip"])
+        except update.UpdateError as e:
+            return jsonify(error=str(e)), 400
+        except Exception as e:
+            return jsonify(error=weather._explain(e)[:80]), 502
+        finally:
+            busy.release()
+        app.offer_update(version)
+        return jsonify(ok=True, newer=True, version=version)
+
+    @web.get("/api/wifi")
+    def wifi_list():
+        # scanning is unreliable while the hotspot is up, so reuse the list taken just before it started
+        nets = app.networks if app.setup else (wifi.scan() or app.networks)
+        return jsonify(networks=nets, current=wifi.current(), setup=app.setup)
+
+    @web.post("/api/wifi")
+    def wifi_join():
+        data = body() or {}
+        ssid, pw = str(data.get("ssid") or "")[:32], str(data.get("password") or "")[:63]
+        if not ssid or (pw and len(pw) < 8):
+            return jsonify(error="Need a network name, and a password of 8+ characters if it has one"), 400
+        threading.Thread(target=app.join, args=(ssid, pw), daemon=True).start()
+        return jsonify(ok=True)
+
+    return web
+
+
+def serve(app, port):
+    web = create(app)
+    for p in (port, 8080):
+        try:
+            web.run(host="0.0.0.0", port=p, threaded=True, use_reloader=False)
+            return
+        except (PermissionError, OSError) as e:
+            print("Web page could not use port %d (%s)" % (p, e))

@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+preview.png
+.DS_Store
+.lgd-nfy*
+vista-update-*.zip
+.update/

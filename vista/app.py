@@ -1,0 +1,278 @@
+"""Main loop: picks the screen, handles buttons, night dimming and Wi-Fi setup."""
+import datetime as dt
+import signal
+import threading
+import time
+import traceback
+
+from PIL import Image
+
+from . import alerts, buttons, config, screens, sensors, sound, update, weather, wifi
+from .display import Display, H, W
+
+SHIFT = [(0, 0), (1, 0), (1, 1), (0, 1)]     # slow 1-pixel drift to spread OLED wear
+
+
+class App:
+    def __init__(self, demo=False):
+        self.demo = demo
+        cfg = config.get()
+        self.display = Display(flip=cfg["flip"])
+        self.updater = weather.Updater(config.get, use_demo=demo)
+        self.sound = sound.Sound()
+        self.offer = None              # (version, until): an uploaded update waiting for the middle button
+        self.restart = False           # leave the main loop so the service starts the new version
+        self._chimed = set()           # urgent alerts already announced
+        self._night_now = False
+        self.idx = 0
+        self.last_switch = time.monotonic()
+        self.hold_until = 0.0          # auto-rotate is paused until then
+        self.paused = False            # paused with the middle button
+        self.overlay = None            # (image, until)
+        self.wake_until = 0.0
+        self.setup = False             # showing the Wi-Fi setup hotspot
+        self.setup_note = ""
+        self.networks = []
+        self.joining = False
+        self.setup_auto = False        # hotspot came up by itself (no network at power-on)
+        self.indoor = None
+        self._last_cfg = cfg
+
+    # ------------------------------------------------------------ input
+    def down(self, name):
+        """A real button went down (not a tap on the web page)."""
+        if config.get()["sound"]["clicks"]:
+            self.sound.click()
+
+    def press_physical(self, name, held=0.0):
+        self.press(name, held, physical=True)
+
+    def press(self, name, held=0.0, physical=False):
+        now = time.monotonic()
+        self.wake_until = now + 30
+        if self.offer:                  # an update is waiting: only a real button press decides
+            if not physical:
+                return
+            if name == "select" and now < self.offer[1]:
+                self._install()
+            else:
+                self.offer = None
+                update.discard()
+                self.flash(screens.message("Update", ["", "Cancelled"]), 3)
+            return
+        cfg = config.get()
+        n = max(1, len(self._names(cfg, self.updater.data)))
+        if name in ("left", "right"):
+            self.idx = (self.idx + (1 if name == "right" else -1)) % n
+            self.last_switch = now
+            self.hold_until = now + 30
+            self.overlay = None
+        elif name == "select":
+            if held >= 4:
+                threading.Thread(target=self.start_setup, daemon=True).start()
+            elif held >= 0.8:
+                self.flash(self.info_screen(), 8)
+            else:
+                self.paused = not self.paused
+                self.last_switch = now
+                self.flash(screens.message("Vista", ["", "Holding this screen" if self.paused else "Cycling screens"]), 1.5)
+
+    # ------------------------------------------------------------ alerts
+    def _alerts(self, cfg, data):
+        """Alerts that are still in force, most severe first."""
+        if not data or not cfg["alerts"]:
+            return []
+        now = weather.local_now(data)
+        out = []
+        for a in data.get("alerts") or []:
+            end = alerts.local(a.get("ends"), data.get("utc_offset", 0))
+            if end is None or end > now:
+                out.append(a)
+        return out
+
+    def _names(self, cfg, data):
+        return (["alert"] if self._alerts(cfg, data) else []) + cfg["screens"]
+
+    def _announce(self, cfg, data):
+        """Jump to the alert screen, and chime, the first time an urgent alert shows up."""
+        urgent = {a["event"] for a in self._alerts(cfg, data) if a["rank"] >= alerts.URGENT}
+        new = urgent - self._chimed
+        self._chimed = urgent
+        if not new:
+            return
+        mono = time.monotonic()
+        self.idx, self.last_switch, self.hold_until = 0, mono, mono + 30
+        self.wake_until = mono + 120
+        if cfg["sound"]["chime"] and (cfg["sound"]["night"] or not self._night_now):
+            self.sound.chime()
+
+    # ------------------------------------------------------------ updates
+    def offer_update(self, version):
+        self.offer = (version, time.monotonic() + 120)
+        self.wake_until = time.monotonic() + 120
+        if config.get()["sound"]["clicks"]:
+            self.sound.beep()
+
+    def _install(self):
+        version = self.offer[0]
+        self.offer = None
+        try:
+            update.install()
+        except Exception as e:
+            traceback.print_exc()
+            self.flash(screens.message("Update", ["Could not install", str(e)[:26]]), 8)
+            return
+        self.flash(screens.message("Update", ["Installing " + version[:14], "", "Restarting..."]), 30)
+        self.restart = True
+
+    def flash(self, image, seconds):
+        self.overlay = (image, time.monotonic() + seconds)
+
+    def info_screen(self):
+        d = self.updater.data
+        age = "%d min ago" % ((time.time() - d["fetched"]) / 60) if d else "no data yet"
+        lines = [wifi.current() or "No Wi-Fi", "http://%s" % (wifi.ip() or "?")]
+        host = wifi.hostname()
+        if screens.fits(host):
+            lines += [host, "Updated " + age]
+        else:                               # a long name takes two lines; the age is on the web page too
+            cut = host.rfind("-", 0, len(host) - 6) + 1 or len(host) // 2
+            lines += [host[:cut], host[cut:]]
+        return screens.message("Vista", lines)
+
+    # ------------------------------------------------------------ wifi
+    def start_setup(self, note="", auto=False):
+        self.networks = wifi.scan() or self.networks
+        ok, out = wifi.hotspot_start()
+        self.setup, self.setup_note, self.setup_auto = ok, note, auto
+        if not ok:
+            self.flash(screens.message("Wi-Fi", ["Could not start", "setup hotspot", out[:22]]), 8)
+
+    def join(self, ssid, password):
+        self.joining = True
+        try:
+            self.flash(screens.message("Wi-Fi", ["Joining", ssid[:22], "..."]), 120)
+            time.sleep(1.5)                 # let the phone receive the reply before the hotspot goes away
+            self.setup = False
+            ok, out = wifi.join(ssid, password)
+            if ok:
+                self.flash(screens.message("Wi-Fi", ["Connected to", ssid[:22], "http://%s" % (wifi.ip() or "?")]), 10)
+                self.updater.refresh()
+            else:
+                self.start_setup("Could not join. Try again.")
+        finally:
+            self.joining = False
+
+    def _net_watch(self):
+        if self.demo or not wifi.HAVE_NM:
+            return
+        for _ in range(45):                 # give the saved network time to come up
+            if wifi.connected():
+                return
+            time.sleep(1)
+        self.start_setup(auto=True)
+        # After a power cut the router can take minutes longer to boot than the Pi. While the
+        # hotspot that started by itself is up, keep looking for a network we already know.
+        while True:
+            time.sleep(120)
+            if not (self.setup and self.setup_auto) or self.joining:
+                continue
+            try:
+                if wifi.rejoin_saved():
+                    self.setup = False
+                    self.updater.refresh()
+            except Exception:
+                traceback.print_exc()
+
+    # ------------------------------------------------------------ drawing
+    def _night(self, cfg, now):
+        n = cfg["night"]
+        if not n["enabled"]:
+            return False
+        cur = now.strftime("%H:%M")
+        return (n["start"] <= cur < n["end"]) if n["start"] < n["end"] else (cur >= n["start"] or cur < n["end"])
+
+    def frame(self, cfg):
+        mono = time.monotonic()
+        if self.offer:
+            if mono < self.offer[1]:
+                return screens.message("Update", ["Install version " + self.offer[0][:10] + "?", "",
+                                                  "Middle button = install", "Left or right = cancel"])
+            self.offer = None
+            update.discard()
+        if self.overlay and mono < self.overlay[1]:
+            return self.overlay[0]
+        self.overlay = None
+        if self.setup:
+            lines = ["Join Wi-Fi: " + wifi.AP_SSID, "Password: " + wifi.AP_PASS, "then open on your phone",
+                     "http://" + wifi.AP_ADDR]
+            if self.setup_note and int(mono / 4) % 2:
+                lines = ["", self.setup_note[:26], "", ""]
+            return screens.message("Wi-Fi setup", lines)
+        data = self.updater.data
+        if not data:
+            err = self.updater.error
+            return screens.message("Vista", ["Getting the weather...", "", (err or "")[:26], (err or "")[26:52]])
+        self._announce(cfg, data)
+        names = self._names(cfg, data)
+        if cfg["rotate"] and not self.paused and mono >= self.hold_until and \
+                mono - self.last_switch >= cfg["rotate_seconds"]:
+            self.idx += 1
+            self.last_switch = mono
+        self.idx %= len(names)
+        try:
+            ctx = {"indoor": self.indoor, "alerts": self._alerts(cfg, data), "tick": mono // 5}
+            return screens.render(names[self.idx], data, cfg, ctx)
+        except Exception as e:              # one bad screen must not take the whole station down
+            traceback.print_exc()
+            return screens.message("Vista", ["Screen '%s' failed:" % names[self.idx], str(e)[:26]])
+
+    def run(self):
+        def stop(*_):                       # systemctl stop / shutdown: leave through `finally`
+            raise SystemExit(0)
+        try:
+            signal.signal(signal.SIGTERM, stop)
+        except ValueError:                  # not on the main thread
+            pass
+        self.updater.start()
+        self._buttons = buttons.start(self.press_physical, self.down)
+        threading.Thread(target=self._net_watch, daemon=True).start()
+        last_bytes, last_sensor, started = None, 0.0, time.monotonic()
+        try:
+            while True:
+                cfg = config.get()
+                if cfg["location"] != self._last_cfg["location"] or cfg["units"] != self._last_cfg["units"]:
+                    self.updater.refresh()
+                if self.display.flip != cfg["flip"]:
+                    self.display.flip = cfg["flip"]
+                    last_bytes = None           # redraw now, not at the next change
+                self._last_cfg = cfg
+                mono = time.monotonic()
+                if mono - last_sensor > 60:
+                    last_sensor = mono
+                    try:
+                        self.indoor = sensors.read_indoor()
+                    except Exception:
+                        self.indoor = None
+                if update.pending() and mono - started > 45:
+                    update.confirm()            # the new version has run long enough: keep it
+                self._night_now = self._night(cfg, weather.local_now(self.updater.data))
+                night = self._night_now and mono > self.wake_until and not self.setup
+                self.display.power(not (night and cfg["night"]["mode"] == "off"))
+                self.display.contrast(1 if night else cfg["brightness"])
+                img = self.frame(cfg)
+                dx, dy = SHIFT[int(time.time() // 180) % 4]
+                if dx or dy:
+                    moved = Image.new("1", (W, H), 0)
+                    moved.paste(img, (dx, dy))
+                    img = moved
+                b = img.tobytes()
+                if b != last_bytes:
+                    last_bytes = b
+                    self.display.show(img)
+                if self.restart:
+                    time.sleep(1.5)             # let "Restarting..." be seen
+                    raise SystemExit(0)
+                time.sleep(0.1)
+        finally:
+            self.display.close()

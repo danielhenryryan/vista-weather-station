@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>Vista</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8'/%3E%3Cpath fill='%23fff' d='M2 5h4v1H2zM3 3h2v2H3z'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>VISTA</h1>
+    <p id="status" class="dim">CONNECTING...</p>
+  </header>
+
+  <section class="device">
+    <div class="glass"><img id="screen" src="/screen.png" width="128" height="64" alt="Live view of the display"></div>
+    <div class="keys">
+      <button data-key="left" aria-label="Previous screen">&#9664;</button>
+      <button data-key="select" aria-label="Hold or cycle">&#9679;</button>
+      <button data-key="right" aria-label="Next screen">&#9654;</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>LOCATION</h2>
+    <p id="place" class="value"></p>
+    <form id="find" class="row">
+      <input id="q" type="text" placeholder="CITY OR ZIP" autocomplete="off" enterkeyhint="search" aria-label="City or ZIP">
+      <button type="submit">FIND</button>
+    </form>
+    <div id="results" class="list"></div>
+  </section>
+
+  <section>
+    <h2>UNITS</h2>
+    <div class="seg" data-key="units">
+      <button data-val="imperial">&deg;F / MPH</button><button data-val="metric">&deg;C / KM/H</button>
+    </div>
+    <div class="seg" data-key="clock24">
+      <button data-val="false">12 HOUR</button><button data-val="true">24 HOUR</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>SCREENS</h2>
+    <div id="screens" class="list"></div>
+    <label class="check"><input type="checkbox" data-key="rotate"><i></i>CYCLE AUTOMATICALLY</label>
+    <div class="row step" data-key="rotate_seconds" data-min="3" data-max="120" data-step="1">
+      <span>EVERY</span><button data-d="-1">&minus;</button><b></b><button data-d="1">+</button><span>SEC</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>DISPLAY</h2>
+    <label class="slide">BRIGHTNESS<input type="range" min="1" max="255" data-key="brightness"></label>
+    <label class="check"><input type="checkbox" data-key="landscape"><i></i>MOUNTAIN SKYLINE</label>
+    <label class="check"><input type="checkbox" data-key="flip"><i></i>FLIP UPSIDE DOWN</label>
+    <label class="check"><input type="checkbox" data-key="night.enabled"><i></i>QUIET AT NIGHT</label>
+    <div class="row times">
+      <input type="time" data-key="night.start" aria-label="Night starts"><span>TO</span>
+      <input type="time" data-key="night.end" aria-label="Night ends">
+    </div>
+    <div class="seg" data-key="night.mode">
+      <button data-val="dim">DIM</button><button data-val="off">SCREEN OFF</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>SOUND &amp; ALERTS</h2>
+    <label class="check"><input type="checkbox" data-key="alerts"><i></i>WEATHER ALERTS (USA ONLY)</label>
+    <label class="check"><input type="checkbox" data-key="sound.chime"><i></i>CHIME FOR SEVERE ALERTS</label>
+    <label class="check"><input type="checkbox" data-key="sound.night"><i></i>CHIME AT NIGHT TOO</label>
+    <label class="check"><input type="checkbox" data-key="sound.clicks"><i></i>BUTTON CLICKS</label>
+    <button id="chime" class="wide">TEST THE CHIME</button>
+  </section>
+
+  <section>
+    <h2>WI-FI</h2>
+    <p id="net" class="value"></p>
+    <button id="scan" class="wide">LOOK FOR NETWORKS</button>
+    <div id="nets" class="list"></div>
+    <form id="join" hidden>
+      <p id="ssid" class="value"></p>
+      <div class="row">
+        <input id="pw" type="password" placeholder="PASSWORD" autocomplete="off" aria-label="Wi-Fi password">
+        <button type="submit">JOIN</button>
+      </div>
+    </form>
+  </section>
+
+  <section>
+    <h2>UPDATE</h2>
+    <p id="version" class="value"></p>
+    <p id="upnote" class="dim" hidden></p>
+    <input id="upfile" type="file" accept=".zip" hidden>
+    <button id="upcheck" class="wide">CHECK FOR UPDATES</button>
+    <button id="upload" class="wide">INSTALL FROM A FILE</button>
+  </section>
+
+  <footer>
+    <button id="refresh" class="wide">UPDATE WEATHER NOW</button>
+    <p id="foot" class="dim"></p>
+  </footer>
+</main>
+<div id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
