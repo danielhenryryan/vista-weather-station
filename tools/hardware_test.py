@@ -84,7 +84,7 @@ def test_speaker():
     s = sound.Sound()
     if not s.hw:
         sys.exit("The speaker output could not start (reason printed above).")
-    print("Speaker on GPIO%d (pin 32), ground on pin 34. The Pi cannot tell whether one is fitted." % sound.PIN)
+    print("Speaker output on GPIO%d (pin 32). The Pi cannot tell whether a speaker is fitted." % sound.PIN)
     print("1/3  three button clicks")
     for _ in range(3):
         s.click()
@@ -97,7 +97,7 @@ def test_speaker():
     print("3/3  the alert chime, three times")
     s.chime()
     s.wait()
-    print("Silent?  Check pin 32 -> 1 k -> speaker -> pin 34. Too quiet? See the top of vista/sound.py.")
+    print("Silent?  Check the transistor wiring at the top of vista/sound.py. Too quiet? Swap 100 ohm for 47 ohm.")
 
 
 def test_weather():

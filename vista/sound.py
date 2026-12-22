@@ -1,12 +1,20 @@
-"""Optional small speaker (PC "motherboard" beeper) on GPIO12 (physical pin 32), ground on pin 34.
+"""Optional small speaker (PC "motherboard" beeper) on GPIO12 (physical pin 32).
 
-Wire it through a 1 k resistor:  pin 32 -> 1 k -> speaker -> pin 34. That keeps the pin near 3 mA
-with either kind of beeper (a GPIO pin must stay under about 16 mA). A piezo one (no reading on a
-multimeter's ohms range) is loud enough like this, and may use 220 ohm for a little more volume.
-If the meter reads tens of ohms it is the magnetic kind and will be quiet;
-for full volume switch it with a transistor instead:
-    GPIO12 -> 1 k resistor -> base of an NPN (2N2222 / 2N3904), emitter -> GND,
-    collector -> speaker -, speaker + -> 5V (pin 2), a diode across the speaker (stripe to 5V).
+A GPIO pin must stay under about 16 mA, so never wire a speaker straight to it.
+
+Magnetic beeper (a coil: the multimeter reads a few ohms to tens of ohms). Switch it with an NPN
+transistor (2N3904 / 2N2222) from the 5 V pin:
+    5V (pin 2) -> 100 ohm -> speaker +          speaker - -> collector
+    emitter -> GND (pin 34)                     GPIO12 (pin 32) -> 1 k -> base
+    10 k from base to GND (keeps it off while the Pi boots)
+    a diode (1N4148 / 1N400x) directly across the speaker, stripe on the speaker + side
+The 100 ohm resistor is required: a 12 ohm coil alone would draw about 400 mA, more than the
+transistor's 200 mA limit. With it the current is about 45 mA. 47 ohm (about 80 mA) is louder
+and still within limits.
+
+Piezo beeper (no reading on the ohms range): pin 32 -> 220 ohm to 1 k -> speaker -> GND (pin 34).
+
+The output rests low between sounds, so the transistor is off and nothing gets warm.
 Everything works with no speaker fitted.
 """
 import queue

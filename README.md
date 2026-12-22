@@ -38,17 +38,21 @@ No resistors: the Pi's internal pull-ups are used. On a 6x6 tact switch the two 
 long side are the switched pair; if a button reads "always pressed", you used two legs that are
 joined inside, so move one wire to the diagonal leg.
 
-Optional speaker (a PC "motherboard" beeper) for button clicks and the alert chime:
+Optional speaker (a PC "motherboard" beeper) for button clicks and the alert chime. A GPIO pin
+cannot drive a speaker coil directly, so it switches an NPN transistor (2N3904 or 2N2222):
 
-| Speaker | Pi pin | Pi name |
-|---|---|---|
-| + (through a 1 k resistor) | 32 | GPIO12 |
-| - | 34 | GND |
+| From | To |
+|---|---|
+| Pi pin 2 (5V) | 100 ohm resistor, then speaker + |
+| Speaker - | transistor collector |
+| Transistor emitter | Pi pin 34 (GND) |
+| Pi pin 32 (GPIO12) | 1 k resistor, then transistor base |
+| Transistor base | 10 k resistor to GND |
+| Diode (1N4148 / 1N400x) | directly across the speaker, stripe on the speaker + side |
 
-The resistor keeps the pin safe with either kind of beeper. A piezo one (no reading on a
-multimeter's ohms range) is loud enough this way, and 220 ohm gives it a little more volume.
-A magnetic one (tens of ohms) needs the transistor circuit described at the top of
-`vista/sound.py` for full volume.
+The 100 ohm resistor is required: it holds the current to about 45 mA (a bare 12 ohm coil would
+draw about 400 mA). Use 47 ohm if it is too quiet. A piezo beeper (no reading on a multimeter's
+ohms range) needs no transistor: pin 32, a 220 ohm to 1 k resistor, the speaker, pin 34.
 
 Power: USB-C PD trigger board, V+ to pin 4 (5V) and V- to pin 14 (GND).
 
