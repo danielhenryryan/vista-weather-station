@@ -1,8 +1,9 @@
 """Optional small speaker (PC "motherboard" beeper) on GPIO12 (physical pin 32), ground on pin 34.
 
-Wire it through a 220 ohm resistor:  pin 32 -> 220 ohm -> speaker -> pin 34. That is safe for both
-kinds of beeper (a GPIO pin must stay under about 16 mA). A piezo one is loud enough like this.
-If a multimeter reads tens of ohms across the speaker it is the magnetic kind and will be quiet;
+Wire it through a 1 k resistor:  pin 32 -> 1 k -> speaker -> pin 34. That keeps the pin near 3 mA
+with either kind of beeper (a GPIO pin must stay under about 16 mA). A piezo one (no reading on a
+multimeter's ohms range) is loud enough like this, and may use 220 ohm for a little more volume.
+If the meter reads tens of ohms it is the magnetic kind and will be quiet;
 for full volume switch it with a transistor instead:
     GPIO12 -> 1 k resistor -> base of an NPN (2N2222 / 2N3904), emitter -> GND,
     collector -> speaker -, speaker + -> 5V (pin 2), a diode across the speaker (stripe to 5V).

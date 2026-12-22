@@ -42,12 +42,13 @@ Optional speaker (a PC "motherboard" beeper) for button clicks and the alert chi
 
 | Speaker | Pi pin | Pi name |
 |---|---|---|
-| + (through a 220 ohm resistor) | 32 | GPIO12 |
+| + (through a 1 k resistor) | 32 | GPIO12 |
 | - | 34 | GND |
 
-The resistor keeps the pin safe with either kind of beeper. A piezo one is loud enough this way;
-a magnetic one (tens of ohms on a multimeter) needs the transistor circuit described at the top
-of `vista/sound.py` for full volume.
+The resistor keeps the pin safe with either kind of beeper. A piezo one (no reading on a
+multimeter's ohms range) is loud enough this way, and 220 ohm gives it a little more volume.
+A magnetic one (tens of ohms) needs the transistor circuit described at the top of
+`vista/sound.py` for full volume.
 
 Power: USB-C PD trigger board, V+ to pin 4 (5V) and V- to pin 14 (GND).
 

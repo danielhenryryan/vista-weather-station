@@ -97,7 +97,7 @@ def test_speaker():
     print("3/3  the alert chime, three times")
     s.chime()
     s.wait()
-    print("Silent?  Check pin 32 -> 220 ohm -> speaker -> pin 34. Too quiet? See the top of vista/sound.py.")
+    print("Silent?  Check pin 32 -> 1 k -> speaker -> pin 34. Too quiet? See the top of vista/sound.py.")
 
 
 def test_weather():
