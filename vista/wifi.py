@@ -237,38 +237,94 @@ def _why(out):
     return "Could not join"
 
 
+def _key_mgmt(ssid, password):
+    """NetworkManager's key-mgmt value for a network, from what the scan says about it.
+    None = open network. Raises ValueError for a kind this station cannot join."""
+    sec = None
+    code, out = _run(["-t", "-f", "SSID,SECURITY", "device", "wifi", "list", "ifname", IFACE,
+                      "--rescan", "no"], sudo=True)
+    if code == 0:
+        for line in out.splitlines():
+            f = _split(line)
+            if len(f) >= 2 and f[0] == ssid:
+                sec = f[1].strip()
+                if sec not in ("", "--"):
+                    break               # the same name can be listed twice; prefer a secured entry
+    if sec is None:                     # not in the list (hidden, or just out of range): go by the password
+        return "wpa-psk" if password else None
+    if sec in ("", "--"):
+        return None
+    if "802.1X" in sec:
+        raise ValueError("Work/school Wi-Fi")
+    if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec:
+        return "sae"
+    return "wpa-psk"
+
+
+def _on(name, seconds=15):
+    """True once the Wi-Fi device is fully connected using the profile called `name`."""
+    end = time.monotonic() + seconds
+    while True:
+        state, cur = _device()
+        if state == 100 and cur == name:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(1)
+
+
 def join(ssid, password):
     """Join a network. Returns (ok, short reason, nmcli's own message).
 
     A network the station already knows is never thrown away before the new attempt works:
     the attempt goes into a profile of its own, and only replaces the old one on success.
-    If it fails and the old profile is for the same network, the station goes back to it."""
+    If it fails and the old profile is for the same network, the station goes back to it.
+
+    The profile is written out with `connection add`, security type included. The shortcut
+    `nmcli device wifi connect` fails on current Raspberry Pi OS with "key-mgmt: property is
+    missing" when it meets an existing profile for the network."""
     profiles = _profiles()
     old = [name for name, s in profiles if s == ssid]
     taken = {name for name, _ in profiles} | {AP_NAME}
-    hotspot_stop()
+    # Disconnecting the device (not just the hotspot profile) also stops NetworkManager from
+    # bringing a saved network up by itself in the middle of this.
+    _run(["device", "disconnect", IFACE], sudo=True)
     _wait_visible(ssid)        # try anyway if it never shows up: nmcli gives the error message
 
     if old and not password:   # already known and nothing new to try: just use it
-        code, out = _run(["--wait", "60", "connection", "up", old[0], "ifname", IFACE], sudo=True, timeout=75)
-        return code == 0, "" if code == 0 else _why(out), out[-300:]
+        code, out = _run(["--wait", "60", "connection", "up", "id", old[0], "ifname", IFACE], sudo=True, timeout=75)
+        ok = code == 0 and _on(old[0])
+        return ok, "" if ok else _why(out), out[-300:]
+
+    try:
+        km = _key_mgmt(ssid, password)
+    except ValueError as e:
+        if old:
+            _run(["--wait", "45", "connection", "up", "id", old[0], "ifname", IFACE], sudo=True, timeout=60)
+        return False, str(e), "not supported: " + str(e)
+    if km and not password:
+        return False, "Needs a password", "secured network, no password given"
 
     name = ssid
     while name in taken:
         name += " (new)"
-    args = ["--wait", "60", "device", "wifi", "connect", ssid, "ifname", IFACE, "name", name]
-    if password:
-        args += ["password", password]
-    code, out = _run(args, sudo=True, timeout=75)
+    args = ["connection", "add", "type", "wifi", "ifname", IFACE, "con-name", name, "ssid", ssid,
+            "connection.autoconnect", "yes", "connection.autoconnect-priority", "10"]
+    if km:
+        args += ["802-11-wireless-security.key-mgmt", km, "802-11-wireless-security.psk", password]
+    code, out = _run(args, sudo=True)
+    if code == 0:
+        # Bringing up this exact profile means success is about the new password, not an old one.
+        code, out = _run(["--wait", "60", "connection", "up", "id", name, "ifname", IFACE], sudo=True, timeout=75)
+        if code == 0 and not _on(name):
+            code, out = 1, "connected, but not for long: " + out
     if code != 0:
         _run(["connection", "delete", "id", name], sudo=True)   # do not keep a profile that failed
         if old:                                                 # the one that worked before is untouched
-            _run(["--wait", "45", "connection", "up", old[0], "ifname", IFACE], sudo=True, timeout=60)
+            _run(["--wait", "45", "connection", "up", "id", old[0], "ifname", IFACE], sudo=True, timeout=60)
         return False, _why(out), out[-300:]
-    # It works. Prefer it over any older profile for this network, then drop those. A profile
-    # that came from the card's first-boot settings can reappear after a restart, hence the priority.
-    _run(["connection", "modify", "id", name, "connection.autoconnect", "yes",
-          "connection.autoconnect-priority", "10"], sudo=True)
+    # It works: drop older profiles for this network. One that came from the card's first-boot
+    # settings can reappear after a restart, which is why the new one has the higher priority.
     gone = [_run(["connection", "delete", "id", o], sudo=True)[0] == 0 for o in old]
     if name != ssid and all(gone):
         _run(["connection", "modify", "id", name, "connection.id", ssid], sudo=True)
