@@ -123,8 +123,19 @@ $("#scan").addEventListener("click", async () => {
 $("#join").addEventListener("submit", async e => {
   e.preventDefault(); if (!picked) return;
   try {
-    await api("/api/wifi", { ssid: picked.ssid, password: $("#pw").value });
+    const name = picked.ssid;
+    const r = await api("/api/wifi", { ssid: name, password: $("#pw").value });
     $("#join").hidden = true; $("#nets").textContent = "";
+    const box = $("#joined"); box.textContent = ""; box.hidden = false;
+    [ "JOINING " + name.toUpperCase() + ". THIS TAKES ABOUT A MINUTE.",
+      r.setup ? "THE VISTA-SETUP HOTSPOT IS NOW TURNING OFF, SO THIS PAGE WILL STOP RESPONDING. THAT IS NORMAL."
+              : "THIS PAGE MAY STOP RESPONDING WHILE VISTA CHANGES NETWORKS.",
+      "WATCH VISTA'S SCREEN. WHEN IT SAYS WI-FI JOINED, PUT THIS PHONE BACK ON " + name.toUpperCase() +
+        " AND OPEN THE ADDRESS ON THE SCREEN, OR:",
+      "http://" + r.host,
+      "IF THE SCREEN SAYS IT COULD NOT JOIN" + (r.setup ? ", JOIN VISTA-SETUP AGAIN, RELOAD THIS PAGE AND TRY AGAIN." : ", RELOAD THIS PAGE AND TRY AGAIN.")
+    ].forEach(t => box.append(el("p", { className: "value", textContent: t })));
+    box.scrollIntoView({ block: "nearest" });
     toast("JOINING - WATCH THE SCREEN");
   } catch (err) { toast(err.message.toUpperCase()); }
 });

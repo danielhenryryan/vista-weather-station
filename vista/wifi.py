@@ -185,9 +185,11 @@ def _wait_visible(ssid, seconds=20):
     return False
 
 
-def saved():
-    """{ssid: connection name} for every stored Wi-Fi network except the setup hotspot."""
-    out = {}
+def _profiles():
+    """[(connection name, ssid)] for every stored Wi-Fi network except the setup hotspot.
+    The name is not always the network name: a network set up when the card was written can be
+    stored as "preconfigured" or "netplan-wlan0-<name>"."""
+    out = []
     code, text = _run(["-t", "-f", "NAME,TYPE", "connection", "show"], sudo=True)
     if code != 0:
         return out
@@ -196,8 +198,13 @@ def saved():
         if len(f) >= 2 and f[1] == "802-11-wireless" and f[0] != AP_NAME:
             code, ssid = _run(["-g", "802-11-wireless.ssid", "connection", "show", f[0]], sudo=True)
             if code == 0 and ssid.strip():
-                out[ssid.strip()] = f[0]
+                out.append((f[0], ssid.strip()))
     return out
+
+
+def saved():
+    """{ssid: connection name} for every stored Wi-Fi network except the setup hotspot."""
+    return {ssid: name for name, ssid in reversed(_profiles())}
 
 
 def rejoin_saved():
@@ -218,16 +225,51 @@ def rejoin_saved():
     return False
 
 
+def _why(out):
+    """A short reason, for the 128 pixel screen, from nmcli's error text."""
+    low = out.lower()
+    if "secrets were required" in low or "psk" in low or "password" in low or "(7)" in low:
+        return "Wrong password?"
+    if "no network with ssid" in low or "not found" in low or "(53)" in low:
+        return "Network not found"
+    if "timeout" in low or "timed out" in low:
+        return "Took too long"
+    return "Could not join"
+
+
 def join(ssid, password):
-    """Join a network. Returns (ok, message)."""
+    """Join a network. Returns (ok, short reason, nmcli's own message).
+
+    A network the station already knows is never thrown away before the new attempt works:
+    the attempt goes into a profile of its own, and only replaces the old one on success.
+    If it fails and the old profile is for the same network, the station goes back to it."""
+    profiles = _profiles()
+    old = [name for name, s in profiles if s == ssid]
+    taken = {name for name, _ in profiles} | {AP_NAME}
     hotspot_stop()
     _wait_visible(ssid)        # try anyway if it never shows up: nmcli gives the error message
-    # an old profile with the same name (say, after a password change) makes nmcli reuse stale settings
-    _run(["connection", "delete", "id", ssid], sudo=True)
-    args = ["device", "wifi", "connect", ssid, "ifname", IFACE]
+
+    if old and not password:   # already known and nothing new to try: just use it
+        code, out = _run(["--wait", "60", "connection", "up", old[0], "ifname", IFACE], sudo=True, timeout=75)
+        return code == 0, "" if code == 0 else _why(out), out[-300:]
+
+    name = ssid
+    while name in taken:
+        name += " (new)"
+    args = ["--wait", "60", "device", "wifi", "connect", ssid, "ifname", IFACE, "name", name]
     if password:
         args += ["password", password]
     code, out = _run(args, sudo=True, timeout=75)
     if code != 0:
-        _run(["connection", "delete", "id", ssid], sudo=True)   # do not keep a profile that failed
-    return code == 0, out[-200:]
+        _run(["connection", "delete", "id", name], sudo=True)   # do not keep a profile that failed
+        if old:                                                 # the one that worked before is untouched
+            _run(["--wait", "45", "connection", "up", old[0], "ifname", IFACE], sudo=True, timeout=60)
+        return False, _why(out), out[-300:]
+    # It works. Prefer it over any older profile for this network, then drop those. A profile
+    # that came from the card's first-boot settings can reappear after a restart, hence the priority.
+    _run(["connection", "modify", "id", name, "connection.autoconnect", "yes",
+          "connection.autoconnect-priority", "10"], sudo=True)
+    gone = [_run(["connection", "delete", "id", o], sudo=True)[0] == 0 for o in old]
+    if name != ssid and all(gone):
+        _run(["connection", "modify", "id", name, "connection.id", ssid], sudo=True)
+    return True, "", out[-300:]

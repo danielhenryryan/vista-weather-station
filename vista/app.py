@@ -167,18 +167,29 @@ class App:
 
     def join(self, ssid, password):
         self.joining = True
+        log = os.path.join(update.ROOT, "wifi-debug.log")
         try:
-            self.flash(screens.message("Wi-Fi", ["Joining", ssid[:22], "..."]), 120)
+            self.flash(screens.message("Wi-Fi", ["Joining", ssid[:22], "", "This takes a minute"]), 240)
             time.sleep(1.5)                 # let the phone receive the reply before the hotspot goes away
             if self.setup:
-                wifi.save_log(os.path.join(update.ROOT, "wifi-debug.log"), "about to join a network")
+                wifi.save_log(log, "about to join a network")
             self.setup = False
-            ok, out = wifi.join(ssid, password)
+            try:
+                ok, why, out = wifi.join(ssid, password)
+            except Exception as e:          # never leave "Joining" on the screen
+                traceback.print_exc()
+                ok, why, out = False, "Could not join", repr(e)
+            wifi.save_log(log, "join %s: %s" % ("worked" if ok else "FAILED (" + why + ")", out))
             if ok:
-                self.flash(screens.message("Wi-Fi", ["Connected to", ssid[:22], "http://%s" % (wifi.ip() or "?")]), 10)
+                self.flash(screens.message("Wi-Fi joined", [ssid[:22], "Settings page:",
+                                                            "http://%s" % (wifi.ip() or "?")]), 30)
                 self.updater.refresh()
+            elif wifi.connected():          # back on the network it already knew
+                self.flash(screens.message("Wi-Fi", [why, "Still on", (wifi.current() or "")[:22],
+                                                     "http://%s" % (wifi.ip() or "?")]), 30)
             else:
-                self.start_setup("Could not join. Try again.")
+                self.flash(screens.message("Wi-Fi", ["", why, ssid[:22]]), 8)
+                self.start_setup(why + " Try again.")
         finally:
             self.joining = False
 

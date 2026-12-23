@@ -146,8 +146,11 @@ def create(app):
         ssid, pw = str(data.get("ssid") or "")[:32], str(data.get("password") or "")[:63]
         if not ssid or (pw and len(pw) < 8):
             return jsonify(error="Need a network name, and a password of 8+ characters if it has one"), 400
+        if app.joining:
+            return jsonify(error="Already joining a network. Watch the screen."), 409
+        was_setup = app.setup
         threading.Thread(target=app.join, args=(ssid, pw), daemon=True).start()
-        return jsonify(ok=True)
+        return jsonify(ok=True, setup=was_setup, host=wifi.hostname())
 
     return web
 
