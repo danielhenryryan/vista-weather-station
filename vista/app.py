@@ -21,7 +21,7 @@ class App:
         self.display = Display(flip=cfg["flip"])
         self.updater = weather.Updater(config.get, use_demo=demo)
         self.sound = sound.Sound()
-        self.offer = None              # (version, until): an uploaded update waiting for the middle button
+        self.offer = None              # (version, until): a downloaded update waiting for the middle button
         self.restart = False           # leave the main loop so the service starts the new version
         self._chimed = set()           # urgent alerts already announced
         self._night_now = False
@@ -144,7 +144,7 @@ class App:
     # ------------------------------------------------------------ wifi
     def start_setup(self, note="", auto=False):
         self.networks = wifi.scan() or self.networks
-        ok, out = wifi.hotspot_start()
+        ok, out = wifi.hotspot_start(keep_password=bool(note))      # a note means a join just failed
         self.setup, self.setup_note, self.setup_auto = ok, note, auto
         if not ok:
             self.flash(screens.message("Wi-Fi", ["Could not start", "setup hotspot", out[:22]]), 8)

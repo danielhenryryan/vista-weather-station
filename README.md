@@ -108,8 +108,7 @@ Settings page -> UPDATE -> **CHECK FOR UPDATES** looks at the latest release of
 https://github.com/danielhenryryan/vista-weather-station. A newer version is downloaded and tested
 first; then the station asks on its screen and installs only when someone presses its middle
 button. If the new version will not start, the previous one comes back by itself after a few
-seconds. **INSTALL FROM A FILE** does the same with a zip made by `bash tools/make_update.sh`
-(no internet needed).
+seconds. To install without a release, copy the folder over and run `install.sh` (section 3).
 
 To publish an update: raise the number in `VERSION`, commit, push, then
 
@@ -123,7 +122,8 @@ the folder to the Pi and run `install.sh` again.
 If it cannot join a known network within about 45 seconds of power-on, it starts its own hotspot
 and says so on the screen:
 
-1. Join Wi-Fi **Vista-Setup**, password **vistasetup**.
+1. Join Wi-Fi **Vista-Setup**, with the password on the station's screen. It is a new random one
+   each time setup starts, and stays the same if joining fails and you try again.
 2. Open **http://10.42.0.1**.
 3. Wi-Fi -> Look for networks -> pick one -> password -> Join. Set the location while you are there.
 
@@ -175,7 +175,9 @@ station carries on as before.
 
 - Settings live in `~/.config/vista/config.json`.
 - The OLED is protected from burn-in by cycling screens, a slow 1-pixel drift and night dimming.
-- The settings page has no password. Keep it on a home network. Installing an update always
-  needs a press of the real middle button, so the page alone cannot change the software.
+- The settings page has no password. Keep it on a home network. Updates come only from this
+  project's GitHub releases, and installing one needs a press of the real middle button.
+- The page answers only to `<your hostname>.local` (or the bare hostname) and to IP addresses, so
+  another web site cannot reach it through a visitor's browser.
 - The first start uses a placeholder location (New York). Set yours under LOCATION.
 - Fonts: DejaVu Sans (Bitstream Vera license) on the OLED, Silkscreen (SIL OFL) on the web page.

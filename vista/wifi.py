@@ -1,5 +1,6 @@
 """Wi-Fi helpers built on NetworkManager's nmcli (standard on Raspberry Pi OS Bookworm and later)."""
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -8,7 +9,8 @@ import time
 IFACE = "wlan0"
 AP_NAME = "vista-setup"          # NetworkManager connection name
 AP_SSID = "Vista-Setup"
-AP_PASS = "vistasetup"           # WPA2 needs 8+ characters
+AP_PASS = ""                     # set by hotspot_start, shown on the station's screen
+AP_LETTERS = "abcdefghjknprstuvxyz"      # no look-alikes (i l o q) or wide letters (m w)
 AP_ADDR = "10.42.0.1"            # NetworkManager's hotspot address
 AP_CHANNEL = "6"                 # 2.4 GHz, allowed in every country
 
@@ -102,13 +104,19 @@ def scan(rescan=True):
             for k, v in sorted(best.items(), key=lambda kv: -kv[1][0])][:15]
 
 
-def hotspot_start():
+def hotspot_start(keep_password=False):
     """Start the setup hotspot. Returns (ok, message).
+
+    Each start gets a new random password in AP_PASS. keep_password reuses the last one, so a phone
+    that was just on the hotspot can come back to it after a failed join.
 
     The profile is spelled out instead of using `nmcli device wifi hotspot`: that shortcut leaves
     the security settings to NetworkManager's defaults, and phones (iPhones above all) often
     refuse to join the result. This is plain WPA2: AES only, protected management frames off,
     no WPS, on a fixed 2.4 GHz channel."""
+    global AP_PASS
+    if not (keep_password and AP_PASS):
+        AP_PASS = "".join(secrets.choice(AP_LETTERS) for _ in range(10))
     _run(["connection", "delete", AP_NAME], sudo=True)
     code, out = _run(["connection", "add", "type", "wifi", "ifname", IFACE, "con-name", AP_NAME,
                       "autoconnect", "no",      # never come back up as a hotspot after a reboot

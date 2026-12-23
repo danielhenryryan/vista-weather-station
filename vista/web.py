@@ -1,4 +1,5 @@
 """Phone-friendly settings page and its small JSON API."""
+import ipaddress
 import logging
 import threading
 import time
@@ -8,11 +9,33 @@ from flask import Flask, Response, jsonify, render_template, request
 from . import config, update, weather, wifi
 
 
+def known_host(host):
+    """True for the names this station really has: its host name, with or without .local, or a plain
+    IP address. Another web site can point its own name at this address (DNS rebinding) and would
+    then count as this page in the browser; its requests still carry its own name, so refuse them."""
+    host = host.strip().lower()
+    name = host[1:].partition("]")[0] if host.startswith("[") else host.partition(":")[0].rstrip(".")
+    local = wifi.hostname().lower()                       # e.g. vista.local
+    if name in (local, local[:-len(".local")], "localhost"):
+        return True
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        return False
+
+
 def create(app):
     web = Flask(__name__)
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
-    web.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024
+    web.config["MAX_CONTENT_LENGTH"] = 64 * 1024          # settings are tiny
     busy = threading.Lock()
+
+    @web.before_request
+    def check_host():
+        if not known_host(request.headers.get("Host", "")):
+            return Response("Open this page at http://%s, or at the address on the station's screen "
+                            "(hold the middle button for 1 second).\n" % wifi.hostname(), 403, mimetype="text/plain")
 
     def body():
         # JSON-only bodies: a plain cross-site form cannot post to these routes
@@ -93,25 +116,6 @@ def create(app):
             return jsonify(error="JSON body expected"), 400
         app.sound.chime()
         return jsonify(ok=True, speaker=app.sound.hw)
-
-    @web.post("/api/update")
-    def upload_update():
-        # The custom header keeps other web sites from posting a file here. The install itself
-        # still needs someone to press the middle button on the station.
-        if request.headers.get("X-Vista") != "1" or "file" not in request.files:
-            return jsonify(error="Choose an update file first"), 400
-        if not busy.acquire(blocking=False):
-            return jsonify(error="Another update is being checked"), 409
-        try:
-            version = update.stage(request.files["file"].stream)
-        except update.UpdateError as e:
-            return jsonify(error=str(e)), 400
-        except Exception as e:
-            return jsonify(error="Update failed: %s" % str(e)[:80]), 500
-        finally:
-            busy.release()
-        app.offer_update(version)
-        return jsonify(ok=True, version=version)
 
     @web.post("/api/update/check")
     def check_update():

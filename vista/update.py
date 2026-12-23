@@ -1,7 +1,8 @@
 """Install a newer version, keeping the old one to fall back on.
 
-A new version is either the latest release of the public GitHub repository (check, fetch) or a
-zip file uploaded on the settings page. Either way it goes through the same steps:
+A new version is the latest release of the public GitHub repository (check, fetch). There is no
+way to upload one from the settings page: testing a version runs its code, so it must only ever
+come from the repository. The steps:
 
     stage(file)   unpack into .update/staging and test it there (nothing live changes)
     install()     move the live code to .update/previous and the staged code into place

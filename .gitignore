@@ -4,6 +4,5 @@ __pycache__/
 preview.png
 .DS_Store
 .lgd-nfy*
-vista-update-*.zip
 .update/
 wifi-debug.log

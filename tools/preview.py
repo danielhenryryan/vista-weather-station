@@ -13,7 +13,7 @@ data["alerts"] = alerts.demo()
 names = list(screens.SCREENS)
 frames = [screens.render(n, data, cfg, {}) for n in names]
 frames.append(screens.message("Update", ["Install version 1.2.0?", "", "Middle button = install", "Left or right = cancel"]))
-frames.append(screens.message("Wi-Fi setup", ["Join: Vista-Setup", "Pass: vistasetup", "then open", "http://10.42.0.1"]))
+frames.append(screens.message("Wi-Fi setup", ["Join Wi-Fi: Vista-Setup", "Password: hknrtvxyza", "then open on your phone", "http://10.42.0.1"]))
 cols, scale, gap = 2, 4, 6
 rows = (len(frames) + cols - 1) // cols
 sheet = Image.new("L", (cols * (128 * scale + gap) + gap, rows * (64 * scale + gap) + gap), 70)

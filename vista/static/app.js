@@ -152,21 +152,6 @@ $("#upcheck").addEventListener("click", async () => {
     if (r.newer) await load(); else { n.textContent = "THIS IS THE NEWEST VERSION."; }
   } catch (e) { checking = false; n.textContent = e.message.toUpperCase(); }
 });
-$("#upload").addEventListener("click", () => $("#upfile").click());
-$("#upfile").addEventListener("change", async () => {
-  const f = $("#upfile").files[0]; if (!f) return;
-  const data = new FormData(); data.append("file", f);
-  $("#upnote").textContent = "CHECKING THE UPDATE. THIS TAKES ABOUT A MINUTE..."; $("#upnote").hidden = false;
-  checking = true;
-  try {
-    const r = await fetch("/api/update", { method: "POST", headers: { "X-Vista": "1" }, body: data });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error || "Update failed");
-    checking = false;
-    await load();
-  } catch (e) { checking = false; $("#upnote").textContent = e.message.toUpperCase(); $("#upnote").hidden = false; }
-  $("#upfile").value = "";
-});
 
 // live view of the OLED
 function tick() {
