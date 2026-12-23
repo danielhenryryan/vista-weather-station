@@ -17,7 +17,7 @@ fi
 
 echo "== Installing packages (a few minutes on a Pi Zero) =="
 sudo apt-get update
-sudo apt-get install -y python3-pil python3-flask python3-requests python3-gpiozero python3-lgpio python3-spidev dnsmasq-base
+sudo apt-get install -y python3-pil python3-flask python3-requests python3-gpiozero python3-lgpio python3-spidev dnsmasq-base unattended-upgrades
 
 echo "== Turning on SPI =="
 sudo raspi-config nonint do_spi 0
@@ -33,6 +33,46 @@ else
     sudo rm -f /etc/sudoers.d/vista-nmcli.tmp
     echo "Could not install the sudo rule; Wi-Fi setup from the station may not work."
 fi
+
+echo "== Turning on automatic security updates =="
+# Debian's security and stable fixes only. Raspberry Pi's own packages (kernel, firmware, boot files)
+# are left alone: they mix fixes with new features, and a power cut in the middle of one could leave
+# the Pi unable to start. "Raspbian" is where the 32-bit system gets the same fixes from.
+sudo tee /etc/apt/apt.conf.d/60vista-updates >/dev/null <<'APT'
+APT::Periodic::Enable "1";
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::AutocleanInterval "7";
+
+#clear Unattended-Upgrade::Allowed-Origins;
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern {
+    "origin=Debian,codename=${distro_codename},label=Debian";
+    "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+    "origin=Raspbian,codename=${distro_codename},label=Raspbian";
+};
+
+// Nobody is there to answer a question about a changed settings file: keep the one in use.
+Dpkg::Options { "--force-confdef"; "--force-confold"; };
+
+// A fix only takes effect once the programs using it restart, so after any update restart the
+// Pi, at night. Unplugging it before then does the same job: the mark is gone after a restart.
+DPkg::Post-Invoke { "touch /run/reboot-required || true"; };
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:30";
+APT
+# Download and install at night too. A time missed while unplugged is made up after the next start.
+for timer in "apt-daily 01:00" "apt-daily-upgrade 02:30"; do
+    set -- $timer
+    sudo mkdir -p "/etc/systemd/system/$1.timer.d"
+    sudo tee "/etc/systemd/system/$1.timer.d/vista.conf" >/dev/null <<TIMER
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* $2
+RandomizedDelaySec=30min
+Persistent=true
+TIMER
+done
 
 echo "== Installing the update guard =="
 # Runs before each start and puts the previous version back if an update will not start.
@@ -83,10 +123,13 @@ WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable vista.service vista-splash.service
+sudo systemctl enable apt-daily.timer apt-daily-upgrade.timer
+sudo systemctl restart apt-daily.timer apt-daily-upgrade.timer
 sudo systemctl restart vista.service
 
 echo
 echo "Done. The screen should light up in a few seconds."
 echo "Settings page:  http://$(hostname).local   or   http://$(hostname -I | awk '{print $1}')"
+echo "Night updates:  between 1:00 and 4:30 on the Pi's own clock, now $(date '+%H:%M %Z')"
 echo "Logs:           journalctl -u vista -f"
 echo "Bench test:     sudo systemctl stop vista && python3 tools/hardware_test.py"

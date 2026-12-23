@@ -133,6 +133,25 @@ To publish an update: raise the number in `VERSION`, commit, push, then
 An update replaces the code only. If a version needs new apt packages or a changed service, copy
 the folder to the Pi and run `install.sh` again.
 
+### Automatic security updates
+
+`install.sh` also sets the Pi up to install Debian's security and stable fixes by itself, at night,
+with nothing to press. After any update it restarts at 4:30 (the Pi's own clock; see `timedatectl`),
+which takes about a minute. If it is unplugged at night it catches up after the next start.
+
+This does not cover Raspberry Pi's own packages, such as the kernel and firmware, or Vista itself
+(see Updates above). To bring everything up to date by hand, over SSH:
+
+    sudo apt update && sudo apt full-upgrade -y && sudo reboot
+
+To check on it:
+
+    systemctl list-timers 'apt-daily*'                       # when it runs next
+    sudo unattended-upgrade --dry-run --debug                # what it would do now
+    cat /var/log/unattended-upgrades/unattended-upgrades.log # what it has done
+
+A station first installed before 1.3.1 needs `bash install.sh` run once, after updating.
+
 ### Giving it away (new Wi-Fi)
 
 If it cannot join a known network within about 45 seconds of power-on, it starts its own hotspot
