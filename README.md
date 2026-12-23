@@ -130,6 +130,11 @@ and says so on the screen:
 If the hotspot came up only because the router was slow (after a power cut, say), the station
 checks every two minutes and goes back to its saved network by itself once it is in range.
 
+If a phone will not join the hotspot, or the station will not join a network: unplug it, plug it
+back in so it returns to its saved network, then run `bash tools/wifi_log.sh` over SSH. While the
+hotspot is up the station saves the Wi-Fi log to `wifi-debug.log`, because the system log is kept
+in memory and is lost at power-off.
+
 ## Files
 
     vista/app.py       main loop: screen cycling, buttons, night dimming, Wi-Fi setup

@@ -1,4 +1,5 @@
 """Wi-Fi helpers built on NetworkManager's nmcli (standard on Raspberry Pi OS Bookworm and later)."""
+import os
 import shutil
 import socket
 import subprocess
@@ -9,6 +10,7 @@ AP_NAME = "vista-setup"          # NetworkManager connection name
 AP_SSID = "Vista-Setup"
 AP_PASS = "vistasetup"           # WPA2 needs 8+ characters
 AP_ADDR = "10.42.0.1"            # NetworkManager's hotspot address
+AP_CHANNEL = "6"                 # 2.4 GHz, allowed in every country
 
 HAVE_NM = shutil.which("nmcli") is not None
 
@@ -101,12 +103,71 @@ def scan(rescan=True):
 
 
 def hotspot_start():
+    """Start the setup hotspot. Returns (ok, message).
+
+    The profile is spelled out instead of using `nmcli device wifi hotspot`: that shortcut leaves
+    the security settings to NetworkManager's defaults, and phones (iPhones above all) often
+    refuse to join the result. This is plain WPA2: AES only, protected management frames off,
+    no WPS, on a fixed 2.4 GHz channel."""
     _run(["connection", "delete", AP_NAME], sudo=True)
-    code, out = _run(["device", "wifi", "hotspot", "ifname", IFACE, "con-name", AP_NAME,
-                      "ssid", AP_SSID, "password", AP_PASS], sudo=True)
-    if code == 0:   # never come back up as a hotspot by itself after a reboot
-        _run(["connection", "modify", AP_NAME, "connection.autoconnect", "no"], sudo=True)
+    code, out = _run(["connection", "add", "type", "wifi", "ifname", IFACE, "con-name", AP_NAME,
+                      "autoconnect", "no",      # never come back up as a hotspot after a reboot
+                      "ssid", AP_SSID,
+                      "802-11-wireless.mode", "ap",
+                      "802-11-wireless.band", "bg",
+                      "802-11-wireless.channel", AP_CHANNEL,
+                      "802-11-wireless-security.key-mgmt", "wpa-psk",
+                      "802-11-wireless-security.proto", "rsn",
+                      "802-11-wireless-security.pairwise", "ccmp",
+                      "802-11-wireless-security.group", "ccmp",
+                      "802-11-wireless-security.pmf", "disable",
+                      "802-11-wireless-security.wps-method", "disabled",
+                      "802-11-wireless-security.psk", AP_PASS,
+                      "ipv4.method", "shared",
+                      "ipv6.method", "disabled"], sudo=True)
+    if code == 0:
+        code, out = _run(["connection", "up", AP_NAME, "ifname", IFACE], sudo=True, timeout=60)
+    if code != 0:
+        # an older NetworkManager may not know one of the settings above: fall back to its own hotspot
+        _run(["connection", "delete", AP_NAME], sudo=True)
+        code, out2 = _run(["device", "wifi", "hotspot", "ifname", IFACE, "con-name", AP_NAME,
+                           "ssid", AP_SSID, "password", AP_PASS], sudo=True)
+        if code == 0:
+            _run(["connection", "modify", AP_NAME, "connection.autoconnect", "no",
+                  "802-11-wireless-security.pmf", "disable"], sudo=True)
+        else:
+            out = out2 or out
     return code == 0, out
+
+
+def save_log(path, note=""):
+    """Write this boot's Wi-Fi log lines to a file. The system journal is kept in memory on
+    current Raspberry Pi OS and SSH drops while the hotspot is up, so this is the only record
+    left after a power cycle. Read it with tools/wifi_log.sh."""
+    parts = ["Vista Wi-Fi log, saved " + time.strftime("%Y-%m-%d %H:%M:%S") + (" (" + note + ")" if note else "")]
+    for title, cmd in (
+        ("Wi-Fi device", ["nmcli", "-f", "GENERAL,IP4", "device", "show", IFACE]),
+        ("Hotspot profile", ["sudo", "-n", "nmcli", "-f",
+                             "802-11-wireless,802-11-wireless-security,ipv4.method", "connection", "show", AP_NAME]),
+        ("NetworkManager, wpa_supplicant and kernel", ["journalctl", "-b", "--no-pager", "-o", "short-precise",
+                                                       "-n", "600", "_COMM=NetworkManager", "+",
+                                                       "_COMM=wpa_supplicant", "+", "_COMM=dnsmasq", "+",
+                                                       "_TRANSPORT=kernel"]),
+    ):
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            text = (p.stdout + p.stderr).strip()
+        except Exception as e:
+            text = "could not run: " + str(e)
+        parts.append("\n== " + title + " ==\n" + (text or "(nothing)"))
+    try:
+        with open(path, "w") as f:
+            f.write("\n".join(parts) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        return True
+    except OSError:
+        return False
 
 
 def hotspot_stop():

@@ -1,5 +1,6 @@
 """Main loop: picks the screen, handles buttons, night dimming and Wi-Fi setup."""
 import datetime as dt
+import os
 import signal
 import threading
 import time
@@ -147,12 +148,30 @@ class App:
         self.setup, self.setup_note, self.setup_auto = ok, note, auto
         if not ok:
             self.flash(screens.message("Wi-Fi", ["Could not start", "setup hotspot", out[:22]]), 8)
+        self._setup_run = run = getattr(self, "_setup_run", 0) + 1
+        threading.Thread(target=self._setup_log, args=(run, ok, out), daemon=True).start()
+
+    def _setup_log(self, run, ok, out):
+        """Keep a Wi-Fi log on the card while the hotspot is up: nobody can SSH in to look then."""
+        path = os.path.join(update.ROOT, "wifi-debug.log")
+        if not ok:
+            wifi.save_log(path, "hotspot did not start: " + out[:200])
+            return
+        last = 0
+        for at in (5, 30, 60, 120, 240, 480):      # seconds after the hotspot came up
+            time.sleep(at - last)
+            last = at
+            if run != self._setup_run or not self.setup:
+                return
+            wifi.save_log(path, "hotspot up for %d s" % at)
 
     def join(self, ssid, password):
         self.joining = True
         try:
             self.flash(screens.message("Wi-Fi", ["Joining", ssid[:22], "..."]), 120)
             time.sleep(1.5)                 # let the phone receive the reply before the hotspot goes away
+            if self.setup:
+                wifi.save_log(os.path.join(update.ROOT, "wifi-debug.log"), "about to join a network")
             self.setup = False
             ok, out = wifi.join(ssid, password)
             if ok:

@@ -17,7 +17,7 @@ fi
 
 echo "== Installing packages (a few minutes on a Pi Zero) =="
 sudo apt-get update
-sudo apt-get install -y python3-pil python3-flask python3-requests python3-gpiozero python3-lgpio python3-spidev
+sudo apt-get install -y python3-pil python3-flask python3-requests python3-gpiozero python3-lgpio python3-spidev dnsmasq-base
 
 echo "== Turning on SPI =="
 sudo raspi-config nonint do_spi 0
@@ -46,7 +46,7 @@ After=network.target NetworkManager.service
 
 [Service]
 User=${USER_NAME}
-SupplementaryGroups=spi gpio
+SupplementaryGroups=spi gpio systemd-journal
 WorkingDirectory=${DIR}
 ExecStartPre=-/usr/local/lib/vista/update_guard.sh ${DIR}
 ExecStart=/usr/bin/python3 -m vista
