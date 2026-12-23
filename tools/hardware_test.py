@@ -19,12 +19,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 def test_oled():
     from PIL import Image, ImageDraw
 
-    from vista import screens
+    from vista import config, screens
     from vista.display import H, W, Display
 
     if not os.path.exists("/dev/spidev0.0"):
         sys.exit("SPI is off: /dev/spidev0.0 is missing. Run:  sudo raspi-config nonint do_spi 0")
-    d = Display()
+    d = Display(flip=config.get()["flip"])
     if not d.hw:
         sys.exit("The OLED driver could not start (reason printed above).")
     print("The Pi cannot tell whether the OLED is listening, so judge by the screen itself.")
@@ -52,7 +52,7 @@ def test_oled():
     print()
     print("Nothing lit at all?  Check VCC (pin 1), GND (pin 6), then CS (24), DC (22), RST (13).")
     print("Lit but garbage?     Check DIN (pin 19) and CLK (pin 23), and shorten the wires.")
-    print("Upside down?         Turn on 'Flip upside down' on the settings page.")
+    print("Upside down?         Change \"flip\" in ~/.config/vista/config.json, then restart Vista.")
     print("Mirrored text?       Tell Claude - that needs a one-line driver change.")
     return d
 

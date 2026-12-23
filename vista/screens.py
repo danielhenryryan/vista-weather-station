@@ -309,7 +309,7 @@ def fits(s, font=SMALL):
 
 def message(title, lines):
     im, d = _new()
-    _text(d, 64, 3, title, MED, "m")
+    _text(d, 64, 3, title, MED if d.textlength(title, font=MED) <= W - 2 else SMALL, "m")
     _dashes(d, 16)
     for i, line in enumerate(lines[:4]):
         _text(d, 64, 21 + i * 11, line, anchor="m")

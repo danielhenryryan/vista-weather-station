@@ -4,7 +4,16 @@
 # off half way, this puts the previous version back.   usage: update_guard.sh <install folder>
 DIR="$1"
 U="$DIR/.update"
-[ -n "$DIR" ] && [ -d "$U" ] || exit 0
+[ -n "$DIR" ] || exit 0
+
+# A version from before 1.3.0 does not know how to take the display over from the power-on
+# animation, so if that is what is about to start, stop the animation for it.
+free_display() {
+    [ -e "$DIR/vista/splash.py" ] || /usr/bin/python3 -I -S -B /usr/local/lib/vista/boot_splash.py --stop
+}
+trap 'free_display 2>/dev/null; exit 0' EXIT
+
+[ -d "$U" ] || exit 0
 
 restore() {
     [ -d "$U/previous/vista" ] || return 0

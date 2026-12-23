@@ -38,6 +38,29 @@ echo "== Installing the update guard =="
 # Runs before each start and puts the previous version back if an update will not start.
 sudo install -D -m 755 tools/update_guard.sh /usr/local/lib/vista/update_guard.sh
 
+echo "== Installing the power-on animation =="
+# Plays from early in the Pi's own boot until Vista is ready. It runs as root, before the card is
+# writable, so it is a separate copy that updates cannot replace, with its pictures drawn in advance.
+FRAMES="$(mktemp)"
+python3 -m vista.splash "$FRAMES"
+sudo install -D -m 755 tools/boot_splash.py /usr/local/lib/vista/boot_splash.py
+sudo install -m 644 "$FRAMES" /usr/local/lib/vista/boot_splash.bin
+rm -f "$FRAMES"
+sudo tee /etc/systemd/system/vista-splash.service >/dev/null <<UNIT
+[Unit]
+Description=Vista power-on animation
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+ExecStartPre=-/sbin/modprobe -a spi_bcm2835 spidev
+ExecStart=/usr/bin/python3 -I -S -B /usr/local/lib/vista/boot_splash.py
+
+[Install]
+WantedBy=sysinit.target
+UNIT
+
 echo "== Installing the service =="
 sudo tee /etc/systemd/system/vista.service >/dev/null <<UNIT
 [Unit]
@@ -59,7 +82,7 @@ RestartSec=3
 WantedBy=multi-user.target
 UNIT
 sudo systemctl daemon-reload
-sudo systemctl enable vista.service
+sudo systemctl enable vista.service vista-splash.service
 sudo systemctl restart vista.service
 
 echo

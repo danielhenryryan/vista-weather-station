@@ -84,6 +84,10 @@ Check the wiring one part at a time:
     python3 tools/hardware_test.py wifi       # what NetworkManager sees (changes nothing)
     sudo systemctl start vista
 
+A picture that is upside down for your case: `"flip"` in `~/.config/vista/config.json` turns it
+around (it is `true` by default). Restart Vista after changing it, and run `install.sh` again to
+turn the power-on animation too.
+
 The Pi cannot tell whether the OLED is connected (SPI is write-only here), so the test always
 prints its messages: judge the OLED by the screen itself.
 
@@ -94,6 +98,14 @@ prints its messages: judge the OLED by the screen itself.
 - Middle button: tap = hold this screen or resume cycling. Hold 1 s = show Wi-Fi name and address.
   Hold 4 s = start Wi-Fi setup.
 
+### Power-on animation
+
+A small weather scene plays while the Pi boots, and until the first forecast arrives. The screen
+stays dark for the first few seconds after power is connected: nothing can draw before Linux itself
+is running. `install.sh` sets up the early part (`vista-splash.service`), so a station first
+installed before 1.3.0 needs `bash install.sh` run once, after updating. Until then the animation
+starts with Vista itself.
+
 ### Weather alerts and sound
 
 In the United States the station shows official National Weather Service alerts for its location.
@@ -101,6 +113,10 @@ An alert screen joins the front of the cycle while one is active, and a severe o
 jumps to that screen and sounds the chime once (not during quiet hours unless you allow it).
 Alerts, the chime and button clicks each have a switch under SOUND & ALERTS on the settings page.
 Outside the US there are no alerts; everything else works the same.
+
+To hear the chime without waiting for a storm, run this on the Pi:
+
+    curl -H 'Content-Type: application/json' -d '{}' http://localhost/api/sound
 
 ### Updates
 
@@ -139,6 +155,8 @@ in memory and is lost at power-off.
 
     vista/app.py       main loop: screen cycling, buttons, night dimming, Wi-Fi setup
     vista/screens.py   one function per screen (128x64, 1-bit)
+    vista/transition.py  the slide between screens
+    vista/splash.py    the power-on animation
     vista/icons.py     weather icons and small glyphs
     vista/weather.py   Open-Meteo client, moon phase
     vista/display.py   SSD1309 SPI driver
@@ -151,6 +169,7 @@ in memory and is lost at power-off.
     vista/update.py    updates with roll-back (tools/update_guard.sh runs before each start)
     tools/preview.py        draw all screens to a PNG on any computer (needs only Pillow + requests)
     tools/hardware_test.py  bench check for the OLED, buttons, weather and Wi-Fi
+    tools/boot_splash.py    plays the animation early in the boot (installed by install.sh)
     tools/setup_rtc.sh      optional DS3231 clock setup
 
 Try it without a Pi: `python3 -m vista --demo --port 8080`, then open http://localhost:8080.

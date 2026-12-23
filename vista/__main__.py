@@ -7,7 +7,7 @@ from . import web
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Vista weather station")
+    ap = argparse.ArgumentParser(description="Vista Weather Station")
     ap.add_argument("--demo", action="store_true", help="use built-in sample weather (no internet needed)")
     ap.add_argument("--port", type=int, default=int(os.environ.get("VISTA_PORT", "80")))
     ap.add_argument("--version", action="store_true", help="print the version and exit")
@@ -27,13 +27,16 @@ def main():
 
 def selfcheck():
     """Used on a new version before it replaces the running one. Any exception fails the update."""
-    from . import alerts, config, display, screens, sound, update, weather, wifi    # noqa: F401
+    from . import alerts, config, display, screens, sound, splash, transition, update, weather, wifi    # noqa: F401
     data = weather.demo()
     data["alerts"] = alerts.demo()
     for name in screens.SCREENS:
         im = screens.render(name, data, config.DEFAULTS, {})
         assert im.size == (display.W, display.H) and im.mode == "1", name
     assert display._selftest()
+    for t in range(int(splash.LOOP)):
+        assert splash.draw(t).size == (display.W, display.H)
+    assert transition.blend(im, im, 0.5, transition.NEXT).size == (display.W, display.H)
 
     class Stub:
         pass

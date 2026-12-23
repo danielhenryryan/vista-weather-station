@@ -6,6 +6,8 @@ import threading
 
 PATH = os.environ.get("VISTA_CONFIG", os.path.expanduser("~/.config/vista/config.json"))
 
+NAME = "Vista Weather Station"      # as people see it, on the OLED and the settings page
+
 ALL_SCREENS = ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind", "clock", "indoor"]
 SCREEN_NAMES = {
     "current": "Current", "details": "Details", "hourly": "Hourly", "daily": "Daily",
@@ -14,16 +16,17 @@ SCREEN_NAMES = {
 }
 
 DEFAULTS = {
+    "schema": 2,                      # see _upgrade
     "location": {"name": "New York, New York", "lat": 40.7128, "lon": -74.006},   # set yours on the settings page
     "units": "imperial",              # imperial | metric
     "clock24": False,
     "screens": ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind"],
     "rotate": True,
-    "rotate_seconds": 10,
+    "rotate_seconds": 15,
     "brightness": 200,                # 0-255
     "night": {"enabled": True, "start": "22:00", "end": "07:00", "mode": "dim"},  # dim | off
     "landscape": True,                # mountain skyline on the main screen
-    "flip": False,                    # rotate picture 180 deg
+    "flip": True,                     # rotate picture 180 deg (right for the case; not on the settings page)
     "refresh_minutes": 10,
     "alerts": True,                   # official weather alerts (United States only)
     "sound": {"clicks": True, "chime": True, "night": False},   # night: chime during quiet hours too
@@ -43,6 +46,23 @@ def _merge(base, over):
         elif type(v) is type(base[k]) or (isinstance(base[k], float) and isinstance(v, int)):
             out[k] = v
     return out
+
+
+def _upgrade(saved):
+    """Settings are saved in full, so a new default never reaches a station that has saved any.
+    Where one should, apply it here, once. Returns True if anything changed."""
+    if saved.get("schema", 1) >= 2:
+        return False
+    saved.update(schema=2, flip=DEFAULTS["flip"], rotate_seconds=DEFAULTS["rotate_seconds"])      # 1.3.0
+    return True
+
+
+def _save():
+    os.makedirs(os.path.dirname(PATH), exist_ok=True)
+    tmp = PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(_cfg, f, indent=2)
+    os.replace(tmp, PATH)
 
 
 def _clean(c):
@@ -75,9 +95,16 @@ def get():
         if _cfg is None:
             try:
                 with open(PATH) as f:
-                    _cfg = _clean(_merge(DEFAULTS, json.load(f)))
+                    saved = json.load(f)
+                upgraded = _upgrade(saved)
+                _cfg = _clean(_merge(DEFAULTS, saved))
             except Exception:
-                _cfg = copy.deepcopy(DEFAULTS)
+                _cfg, upgraded = copy.deepcopy(DEFAULTS), False
+            if upgraded:
+                try:
+                    _save()
+                except OSError as e:        # it is applied anyway, and tried again next time
+                    print("Settings not saved (%s)" % e)
         return copy.deepcopy(_cfg)
 
 
@@ -87,9 +114,5 @@ def update(changes):
     cur = get()
     with _lock:
         _cfg = _clean(_merge(DEFAULTS, _merge(cur, changes)))
-        os.makedirs(os.path.dirname(PATH), exist_ok=True)
-        tmp = PATH + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(_cfg, f, indent=2)
-        os.replace(tmp, PATH)
+        _save()
         return copy.deepcopy(_cfg)

@@ -129,8 +129,8 @@ $("#join").addEventListener("submit", async e => {
     const box = $("#joined"); box.textContent = ""; box.hidden = false;
     [ "JOINING " + name.toUpperCase() + ". THIS TAKES ABOUT A MINUTE.",
       r.setup ? "THE VISTA-SETUP HOTSPOT IS NOW TURNING OFF, SO THIS PAGE WILL STOP RESPONDING. THAT IS NORMAL."
-              : "THIS PAGE MAY STOP RESPONDING WHILE VISTA CHANGES NETWORKS.",
-      "WATCH VISTA'S SCREEN. WHEN IT SAYS WI-FI JOINED, PUT THIS PHONE BACK ON " + name.toUpperCase() +
+              : "THIS PAGE MAY STOP RESPONDING WHILE THE STATION CHANGES NETWORKS.",
+      "WATCH THE STATION'S SCREEN. WHEN IT SAYS WI-FI JOINED, PUT THIS PHONE BACK ON " + name.toUpperCase() +
         " AND OPEN THE ADDRESS ON THE SCREEN, OR:",
       "http://" + r.host,
       "IF THE SCREEN SAYS IT COULD NOT JOIN" + (r.setup ? ", JOIN VISTA-SETUP AGAIN, RELOAD THIS PAGE AND TRY AGAIN." : ", RELOAD THIS PAGE AND TRY AGAIN.")
@@ -141,8 +141,7 @@ $("#join").addEventListener("submit", async e => {
 });
 $("#refresh").addEventListener("click", () => api("/api/refresh", {}).then(() => { toast("UPDATING"); setTimeout(load, 3000); }).catch(() => toast("FAILED")));
 
-// sound and updates
-$("#chime").addEventListener("click", () => api("/api/sound", {}).then(r => toast(r.speaker ? "PLAYING" : "NO SPEAKER FOUND")).catch(() => toast("FAILED")));
+// updates
 $("#upcheck").addEventListener("click", async () => {
   const n = $("#upnote");
   n.textContent = "LOOKING FOR A NEWER VERSION. THIS CAN TAKE A MINUTE..."; n.hidden = false; checking = true;

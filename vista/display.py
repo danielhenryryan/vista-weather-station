@@ -8,9 +8,35 @@ from PIL import Image
 W, H = 128, 64
 PIN_DC, PIN_RST = 25, 27          # BCM numbers; CS is CE0 (GPIO8)
 
+INIT = bytes([
+    0xD5, 0x80,        # clock divide
+    0xA8, 0x3F,        # multiplex 64
+    0xD3, 0x00,        # no display offset
+    0x40,              # start line 0
+    0x20, 0x02,        # page addressing mode
+    0xA1,              # segment remap (column 127 = SEG0)
+    0xC8,              # COM scan direction remapped
+    0xDA, 0x12,        # COM pins
+    0xD9, 0x22,        # pre-charge
+    0xDB, 0x34,        # VCOMH deselect
+    0xA4,              # follow RAM
+    0xA6,              # normal (not inverted)
+])
+
+
+def pack(image, flip=False):
+    """The 8 pages of display memory for a 128x64 mode '1' image: 8 rows per page, bit 0 = top row."""
+    if flip:
+        image = image.rotate(180)
+    # after ROTATE_270 (clockwise 90) each column is one 8-byte row, running from the old bottom
+    # (MSB of byte 0) to the old top, so byte p of every row belongs to page 7-p
+    px = image.transpose(Image.Transpose.ROTATE_270).tobytes()
+    return [px[7 - p::8] for p in range(8)]
+
 
 class Display:
-    def __init__(self, flip=False):
+    def __init__(self, flip=False, lit=False):
+        """lit: the boot animation is already on the screen, so carry on without a blank moment."""
         self.flip = flip
         self.frame = Image.new("1", (W, H), 0)   # last picture shown (also served to the web page)
         self._sent = None
@@ -27,7 +53,11 @@ class Display:
             self._spi.open(0, 0)
             self._spi.max_speed_hz = 2_000_000    # plenty for 1 KB frames, and tolerant of long jumper wires
             self._spi.mode = 0
-            self._init()
+            if lit:
+                self._cmd(*INIT)
+                self._cmd(0xAF)
+            else:
+                self._init()
             self.hw = True
         except Exception as e:
             print("OLED not available (%s) - running without a screen" % e)
@@ -42,19 +72,8 @@ class Display:
         self._rst.off(); time.sleep(0.05)
         self._rst.on(); time.sleep(0.1)
         self._cmd(0xAE)              # display off
-        self._cmd(0xD5, 0x80)        # clock divide
-        self._cmd(0xA8, 0x3F)        # multiplex 64
-        self._cmd(0xD3, 0x00)        # no display offset
-        self._cmd(0x40)              # start line 0
-        self._cmd(0x20, 0x02)        # page addressing mode
-        self._cmd(0xA1)              # segment remap (column 127 = SEG0)
-        self._cmd(0xC8)              # COM scan direction remapped
-        self._cmd(0xDA, 0x12)        # COM pins
+        self._cmd(*INIT)
         self._cmd(0x81, 0xC8)        # contrast
-        self._cmd(0xD9, 0x22)        # pre-charge
-        self._cmd(0xDB, 0x34)        # VCOMH deselect
-        self._cmd(0xA4)              # follow RAM
-        self._cmd(0xA6)              # normal (not inverted)
         for p in range(8):           # the RAM holds noise after power-on: blank it before lighting up
             self._cmd(0xB0 | p, 0x00, 0x10)
             self._dc.on()
@@ -78,30 +97,21 @@ class Display:
                 with self._lock:
                     self._cmd(0xAF if on else 0xAE)
 
-    def show(self, image):
-        """Send a 128x64 mode '1' image. Only changed pages are written."""
-        self.frame = image
+    def show(self, image, settled=None):
+        """Send a 128x64 mode '1' image. Only changed pages are written.
+        In the middle of a transition, settled is the picture it leads to: the web page shows that."""
+        self.frame = settled or image
         if not self.hw:
             return
-        img = image.rotate(180) if self.flip else image
-        # pack to pages: 8 rows per page, bit 0 = top row
-        px = img.transpose(Image.Transpose.ROTATE_270).tobytes()  # each source column becomes a row
-        # after ROTATE_270 (clockwise 90): new width = 64, height = 128; row = old column x,
-        # bits run from old bottom row (MSB of byte 0) to old top row -> byte p is page 7-p, MSB = lowest row
-        pages = [bytearray(W) for _ in range(8)]
-        for x in range(W):
-            row = px[x * 8:(x + 1) * 8]
-            for p in range(8):
-                pages[7 - p][x] = row[p]
+        pages = pack(image, self.flip)
         with self._lock:
             for p in range(8):
-                data = bytes(pages[p])
-                if self._sent is not None and self._sent[p] == data:
+                if self._sent is not None and self._sent[p] == pages[p]:
                     continue
                 self._cmd(0xB0 | p, 0x00, 0x10)   # page, column 0
                 self._dc.on()
-                self._spi.writebytes2(data)
-            self._sent = [bytes(p) for p in pages]
+                self._spi.writebytes2(pages[p])
+            self._sent = pages
 
     def png(self, scale=1):
         img = self.frame.convert("L")
@@ -128,10 +138,11 @@ def _selftest():
     img = Image.new("1", (W, H), 0)
     for _ in range(900):
         img.putpixel((random.randrange(W), random.randrange(H)), 1)
-    px = img.transpose(Image.Transpose.ROTATE_270).tobytes()
+    pages = pack(img)
+    flipped = pack(img, flip=True)
     for x in range(W):
-        row = px[x * 8:(x + 1) * 8]
         for p in range(8):
             want = sum((1 << b) for b in range(8) if img.getpixel((x, p * 8 + b)))
-            assert row[7 - p] == want, (x, p)
+            assert pages[p][x] == want, (x, p)
+            assert flipped[7 - p][W - 1 - x] == int("{:08b}".format(want)[::-1], 2), (x, p)
     return True

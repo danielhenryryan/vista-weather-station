@@ -8,17 +8,24 @@ import traceback
 
 from PIL import Image
 
-from . import alerts, buttons, config, screens, sensors, sound, update, weather, wifi
+from . import alerts, buttons, config, screens, sensors, sound, splash, transition, update, weather, wifi
 from .display import Display, H, W
 
 SHIFT = [(0, 0), (1, 0), (1, 1), (0, 1)]     # slow 1-pixel drift to spread OLED wear
+BOOT_SECONDS = 45                            # how long the power-on animation may wait for the weather
 
 
 class App:
     def __init__(self, demo=False):
         self.demo = demo
         cfg = config.get()
-        self.display = Display(flip=cfg["flip"])
+        played = splash.take_over()    # seconds the boot animation has been on, None if it is not running
+        self.display = Display(flip=cfg["flip"], lit=played is not None)
+        self.born = time.monotonic()
+        self.boot_from = self.born - (played or 0)      # so the animation carries on where it was
+        self.poke = threading.Event()  # something happened: redraw now, and cut a transition short
+        self.key = None                # what the last frame was showing; a new key gets a transition
+        self.way = transition.NEXT     # which way the next change of screen moves
         self.updater = weather.Updater(config.get, use_demo=demo)
         self.sound = sound.Sound()
         self.offer = None              # (version, until): a downloaded update waiting for the middle button
@@ -65,9 +72,11 @@ class App:
         n = max(1, len(self._names(cfg, self.updater.data)))
         if name in ("left", "right"):
             self.idx = (self.idx + (1 if name == "right" else -1)) % n
+            self.way = transition.NEXT if name == "right" else transition.BACK
             self.last_switch = now
             self.hold_until = now + 30
             self.overlay = None
+            self.poke.set()
         elif name == "select":
             if held >= 4:
                 threading.Thread(target=self.start_setup, daemon=True).start()
@@ -76,7 +85,7 @@ class App:
             else:
                 self.paused = not self.paused
                 self.last_switch = now
-                self.flash(screens.message("Vista", ["", "Holding this screen" if self.paused else "Cycling screens"]), 1.5)
+                self.flash(screens.message(config.NAME, ["", "Holding this screen" if self.paused else "Cycling screens"]), 1.5)
 
     # ------------------------------------------------------------ alerts
     def _alerts(self, cfg, data):
@@ -128,6 +137,7 @@ class App:
 
     def flash(self, image, seconds):
         self.overlay = (image, time.monotonic() + seconds)
+        self.poke.set()
 
     def info_screen(self):
         d = self.updater.data
@@ -139,7 +149,7 @@ class App:
         else:                               # a long name takes two lines; the age is on the web page too
             cut = host.rfind("-", 0, len(host) - 6) + 1 or len(host) // 2
             lines += [host[:cut], host[cut:]]
-        return screens.message("Vista", lines)
+        return screens.message(config.NAME, lines)
 
     # ------------------------------------------------------------ wifi
     def start_setup(self, note="", auto=False):
@@ -223,7 +233,9 @@ class App:
         return (n["start"] <= cur < n["end"]) if n["start"] < n["end"] else (cur >= n["start"] or cur < n["end"])
 
     def frame(self, cfg):
+        """The picture for this moment. Also sets self.key, which names what it shows."""
         mono = time.monotonic()
+        self.key = "offer"
         if self.offer:
             if mono < self.offer[1]:
                 return screens.message("Update", ["Install version " + self.offer[0][:10] + "?", "",
@@ -231,8 +243,10 @@ class App:
             self.offer = None
             update.discard()
         if self.overlay and mono < self.overlay[1]:
+            self.key = "overlay"
             return self.overlay[0]
         self.overlay = None
+        self.key = "setup"
         if self.setup:
             lines = ["Join Wi-Fi: " + wifi.AP_SSID, "Password: " + wifi.AP_PASS, "then open on your phone",
                      "http://" + wifi.AP_ADDR]
@@ -241,21 +255,54 @@ class App:
             return screens.message("Wi-Fi setup", lines)
         data = self.updater.data
         if not data:
+            if mono - self.born < BOOT_SECONDS:     # Wi-Fi and the first forecast take a while
+                self.key = "boot"
+                return splash.draw(mono - self.boot_from)
+            self.key = "waiting"
             err = self.updater.error
-            return screens.message("Vista", ["Getting the weather...", "", (err or "")[:26], (err or "")[26:52]])
+            return screens.message(config.NAME, ["Getting the weather...", "", (err or "")[:26], (err or "")[26:52]])
         self._announce(cfg, data)
         names = self._names(cfg, data)
         if cfg["rotate"] and not self.paused and mono >= self.hold_until and \
                 mono - self.last_switch >= cfg["rotate_seconds"]:
             self.idx += 1
             self.last_switch = mono
+            self.way = transition.NEXT
         self.idx %= len(names)
+        self.key = names[self.idx]
         try:
             ctx = {"indoor": self.indoor, "alerts": self._alerts(cfg, data), "tick": mono // 5}
+            if self.key == "alert" and ctx["alerts"]:       # it pages through several alerts
+                self.key += str(int(ctx["tick"]) % len(ctx["alerts"]))
             return screens.render(names[self.idx], data, cfg, ctx)
         except Exception as e:              # one bad screen must not take the whole station down
             traceback.print_exc()
-            return screens.message("Vista", ["Screen '%s' failed:" % names[self.idx], str(e)[:26]])
+            return screens.message(config.NAME, ["Screen '%s' failed:" % names[self.idx], str(e)[:26]])
+
+    def _show(self, img, settled=None):
+        dx, dy = SHIFT[int(time.time() // 180) % 4]
+        if dx or dy:
+            moved = Image.new("1", (W, H), 0)
+            moved.paste(img, (dx, dy))
+            img = moved
+        self.display.show(img, settled)
+
+    def _glide(self, old, new, way):
+        """Move from one picture to the next. Returns the picture left on the screen: the new one,
+        or a halfway one when a button press cut in, for the next transition to start from."""
+        began = time.monotonic()
+        img = old
+        while True:
+            now = time.monotonic()
+            t = (now - began) / transition.SECONDS
+            if t >= 1:
+                self._show(new)
+                return new
+            if self.poke.is_set():
+                return img
+            img = transition.blend(old, new, t, way)
+            self._show(img, settled=new)
+            time.sleep(max(0.001, 1 / 60 - (time.monotonic() - now)))
 
     def run(self):
         def stop(*_):                       # systemctl stop / shutdown: leave through `finally`
@@ -268,8 +315,10 @@ class App:
         self._buttons = buttons.start(self.press_physical, self.down)
         threading.Thread(target=self._net_watch, daemon=True).start()
         last_bytes, last_sensor, started = None, 0.0, time.monotonic()
+        shown, shown_key = None, None       # the picture on the screen, and its key
         try:
             while True:
+                self.poke.clear()
                 cfg = config.get()
                 if cfg["location"] != self._last_cfg["location"] or cfg["units"] != self._last_cfg["units"]:
                     self.updater.refresh()
@@ -286,23 +335,30 @@ class App:
                         self.indoor = None
                 if update.pending() and mono - started > 45:
                     update.confirm()            # the new version has run long enough: keep it
-                self._night_now = self._night(cfg, weather.local_now(self.updater.data))
+                # the local time is only known once there is weather
+                self._night_now = bool(self.updater.data) and self._night(cfg, weather.local_now(self.updater.data))
                 night = self._night_now and mono > self.wake_until and not self.setup
-                self.display.power(not (night and cfg["night"]["mode"] == "off"))
+                dark = night and cfg["night"]["mode"] == "off"
+                self.display.power(not dark)
                 self.display.contrast(1 if night else cfg["brightness"])
                 img = self.frame(cfg)
-                dx, dy = SHIFT[int(time.time() // 180) % 4]
-                if dx or dy:
-                    moved = Image.new("1", (W, H), 0)
-                    moved.paste(img, (dx, dy))
-                    img = moved
-                b = img.tobytes()
-                if b != last_bytes:
-                    last_bytes = b
-                    self.display.show(img)
+                key = self.key
+                if shown is not None and key != shown_key and not dark:
+                    way = transition.way(shown_key, key, self.way)
+                    shown = self._glide(shown, img, way)
+                    last_bytes = None           # settle on the exact current picture next time round
+                else:
+                    b = (img.tobytes(), int(time.time() // 180))
+                    if b != last_bytes:
+                        last_bytes = b
+                        self._show(img)
+                    shown = img
+                shown_key = key
+                if self.poke.is_set():
+                    continue
                 if self.restart:
                     time.sleep(1.5)             # let "Restarting..." be seen
                     raise SystemExit(0)
-                time.sleep(0.1)
+                self.poke.wait(1 / splash.FPS if key == "boot" else 0.1)
         finally:
             self.display.close()
