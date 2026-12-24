@@ -218,12 +218,12 @@ def wind(data, cfg, ctx):
         x = 34
     w = _text(d, x, 6, num, BIG)
     _fit(d, x + w + 3, 15, data["wind_unit"], 96 - (x + w + 3))
-    _text(d, 4, 40, "Gusts %d %s" % (round(data["gust"]), data["wind_unit"]))
-    _text(d, 4, 52, "From the %s" % weather.compass(data["wind_dir"]))
+    _text(d, 4, 44, "Gusts %d %s" % (round(data["gust"]), data["wind_unit"]))
     d.line([98, 4, 98, 59], fill=1)
-    _text(d, 114, 4, "N", MED, "m")
-    # arrow shows where the wind is blowing toward
-    im.paste(icons.arrow(25, (data["wind_dir"] + 180) % 360), (102, 26))
+    # wind is named for where it comes from: the arrow points that way too, with north up
+    _text(d, 114, 4, "From", SMALL, "m")
+    _text(d, 114, 16, weather.compass(data["wind_dir"]), MED, "m")
+    im.paste(icons.arrow(25, data["wind_dir"] % 360), (102, 33))
     return im
 
 
