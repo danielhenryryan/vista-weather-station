@@ -98,6 +98,16 @@ prints its messages: judge the OLED by the screen itself.
 - Middle button: tap = hold this screen or resume cycling. Hold 1 s = show Wi-Fi name and address.
   Hold 4 s = start Wi-Fi setup.
 
+### Put it on an iPhone as an app
+
+1. On the same Wi-Fi as the station, open **http://vista.local** in Safari. Use the name, not the
+   number address: the icon always opens the address it was added from, and the number can change.
+2. Tap **...**, then **Share**, then **Add to Home Screen**. Leave **Open as Web App** on, and tap **Add**.
+
+It then opens full screen from its own icon. Like the page, it works only on the same Wi-Fi as the
+station, and there is no offline copy: phones allow that only for HTTPS pages. For the same reason,
+Chrome on Android may add a plain shortcut instead of an app.
+
 ### Power-on animation
 
 A small weather scene plays while the Pi boots, and until the first forecast arrives. The screen
@@ -187,6 +197,7 @@ in memory and is lost at power-off.
     vista/sound.py     optional speaker: clicks and chime
     vista/update.py    updates with roll-back (tools/update_guard.sh runs before each start)
     tools/preview.py        draw all screens to a PNG on any computer (needs only Pillow + requests)
+    tools/make_icons.py     redraw the Home Screen icons
     tools/hardware_test.py  bench check for the OLED, buttons, weather and Wi-Fi
     tools/boot_splash.py    plays the animation early in the boot (installed by install.sh)
     tools/setup_rtc.sh      optional DS3231 clock setup

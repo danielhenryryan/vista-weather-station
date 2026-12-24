@@ -30,6 +30,7 @@ def create(app):
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     web.config["MAX_CONTENT_LENGTH"] = 64 * 1024          # settings are tiny
     busy = threading.Lock()
+    running = update.version()        # an update replaces VERSION a moment before the restart
 
     @web.before_request
     def check_host():
@@ -58,14 +59,24 @@ def create(app):
                 "sensor": app.indoor is not None, "screen": app.display.hw, "paused": app.paused,
                 "speaker": app.sound.hw,
                 "alert": (app._alerts(config.get(), d) or [{}])[0].get("event"),
-                "version": update.version(), "update_offer": app.offer[0] if app.offer else None,
+                "version": update.version(), "running": running, "update_offer": app.offer[0] if app.offer else None,
                 "update_failed": update.failed(),
             },
         }
 
     @web.get("/")
     def index():
-        return render_template("index.html")
+        return render_template("index.html", host=wifi.hostname().lower(), running=running)
+
+    @web.get("/manifest.webmanifest")
+    def manifest():
+        """What a phone needs to keep this page on its Home Screen as an app."""
+        r = jsonify(name=config.NAME, short_name="Vista", id="/", start_url="/", scope="/", display="standalone",
+                    background_color="#000000", theme_color="#000000",
+                    icons=[{"src": "/static/icon-%d.png" % n, "sizes": "%dx%d" % (n, n), "type": "image/png"}
+                           for n in (192, 512)])
+        r.mimetype = "application/manifest+json"
+        return r
 
     @web.get("/api/state")
     def get_state():

@@ -2,6 +2,8 @@
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 let state = null, toastTimer = 0, picked = null, busy = false, checking = false;
+const page = document.documentElement.dataset;
+const installed = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
 
 function toast(msg) {
   const t = $("#toast");
@@ -10,7 +12,7 @@ function toast(msg) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 1600);
 }
 async function api(path, body) {
-  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const opt = body === undefined ? { signal: AbortSignal.timeout(20000) } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, opt);
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || "Request failed");
@@ -51,6 +53,11 @@ function render() {
     : s.update_failed ? s.update_failed.toUpperCase() : "";
   if (!checking) { $("#upnote").textContent = note; $("#upnote").hidden = !note; }
 
+  // how to add the app: from the .local name, because the icon keeps the address it was added from
+  $("#install").hidden = installed || s.setup || !/iPhone|iPad/.test(navigator.userAgent);
+  $("#install-here").hidden = location.hostname !== page.host;
+  $("#install-there").hidden = !$("#install-here").hidden;
+
   // screens: enabled ones in order (with move arrows), then the rest
   const box = $("#screens"); box.textContent = "";
   const names = Object.fromEntries(state.all_screens.map(x => [x.id, x.name]));
@@ -74,7 +81,14 @@ function render() {
   });
 }
 
-async function load() { try { state = await api("/api/state"); render(); } catch (e) { $("#status").textContent = "OFFLINE"; } }
+async function load() {
+  let next;
+  try { next = await api("/api/state"); }
+  catch (e) { $("#status").textContent = "CAN'T REACH THE STATION. CHECK THAT IT IS PLUGGED IN AND THIS DEVICE IS ON THE SAME WI-FI."; return; }
+  // an app has no reload button, so fetch the matching page once a new version is running
+  if (next.status.running !== page.running) return location.reload();
+  state = next; render();
+}
 
 // settings controls
 document.addEventListener("click", e => {
@@ -122,6 +136,7 @@ $("#scan").addEventListener("click", async () => {
 });
 $("#join").addEventListener("submit", async e => {
   e.preventDefault(); if (!picked) return;
+  const again = installed ? "OPEN THIS APP AGAIN" : "RELOAD THIS PAGE";
   try {
     const name = picked.ssid;
     const r = await api("/api/wifi", { ssid: name, password: $("#pw").value });
@@ -133,7 +148,7 @@ $("#join").addEventListener("submit", async e => {
       "WATCH THE STATION'S SCREEN. WHEN IT SAYS WI-FI JOINED, PUT THIS PHONE BACK ON " + name.toUpperCase() +
         " AND OPEN THE ADDRESS ON THE SCREEN, OR:",
       "http://" + r.host,
-      "IF THE SCREEN SAYS IT COULD NOT JOIN" + (r.setup ? ", JOIN VISTA-SETUP AGAIN, RELOAD THIS PAGE AND TRY AGAIN." : ", RELOAD THIS PAGE AND TRY AGAIN.")
+      "IF THE SCREEN SAYS IT COULD NOT JOIN" + (r.setup ? `, JOIN VISTA-SETUP AGAIN, ${again} AND TRY AGAIN.` : `, ${again} AND TRY AGAIN.`)
     ].forEach(t => box.append(el("p", { className: "value", textContent: t })));
     box.scrollIntoView({ block: "nearest" });
     toast("JOINING - WATCH THE SCREEN");
@@ -161,6 +176,8 @@ function tick() {
   img.onerror = () => { busy = false; };
   img.src = "/screen.png?t=" + Date.now();
 }
+// coming back to the app: catch up now, not at the next timer
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { busy = false; tick(); load(); } });
 setInterval(tick, 1000);
 setInterval(load, 20000);
 load();
