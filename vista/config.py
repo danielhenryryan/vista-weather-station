@@ -21,6 +21,7 @@ DEFAULTS = {
     "units": "imperial",              # imperial | metric
     "clock24": False,
     "screens": ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind", "storm"],
+    "storm_when": "active",           # Storm Tracker screen: always | active (only with lightning or thunder about)
     "rotate": True,
     "rotate_seconds": 15,
     "brightness": 200,                # 0-255
@@ -76,6 +77,7 @@ def _clean(c):
         if s in ALL_SCREENS and s not in seen:
             seen.append(s)
     c["screens"] = seen or ["current"]
+    c["storm_when"] = c["storm_when"] if c["storm_when"] in ("always", "active") else "active"
     c["rotate_seconds"] = max(3, min(300, int(c["rotate_seconds"])))
     c["brightness"] = max(1, min(255, int(c["brightness"])))
     c["refresh_minutes"] = max(5, min(120, int(c["refresh_minutes"])))

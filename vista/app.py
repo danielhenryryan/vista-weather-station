@@ -103,7 +103,12 @@ class App:
         return out
 
     def _names(self, cfg, data):
-        return (["alert"] if self._alerts(cfg, data) else []) + cfg["screens"]
+        names = (["alert"] if self._alerts(cfg, data) else []) + cfg["screens"]
+        if "storm" in names and len(names) > 1 and cfg["storm_when"] == "active":
+            s = self.lightning.summary()        # hide the storm screen while there is nothing on it
+            if not (s["dots"] or weather.thunder_at(data)):
+                names.remove("storm")
+        return names
 
     def _announce(self, cfg, data):
         """Jump to the alert screen, and chime, the first time an urgent alert shows up."""
