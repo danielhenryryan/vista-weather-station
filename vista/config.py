@@ -8,19 +8,19 @@ PATH = os.environ.get("VISTA_CONFIG", os.path.expanduser("~/.config/vista/config
 
 NAME = "Vista Weather Station"      # as people see it, on the OLED and the settings page
 
-ALL_SCREENS = ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind", "clock", "indoor"]
+ALL_SCREENS = ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind", "storm", "clock", "indoor"]
 SCREEN_NAMES = {
     "current": "Current", "details": "Details", "hourly": "Hourly", "daily": "Daily",
     "sun_moon": "Sun & Moon", "precip": "Precip", "wind": "Wind", "clock": "Clock",
-    "indoor": "At Home",
+    "indoor": "At Home", "storm": "Storm Tracker",
 }
 
 DEFAULTS = {
-    "schema": 2,                      # see _upgrade
+    "schema": 3,                      # see _upgrade
     "location": {"name": "New York, New York", "lat": 40.7128, "lon": -74.006},   # set yours on the settings page
     "units": "imperial",              # imperial | metric
     "clock24": False,
-    "screens": ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind"],
+    "screens": ["current", "details", "hourly", "daily", "sun_moon", "precip", "wind", "storm"],
     "rotate": True,
     "rotate_seconds": 15,
     "brightness": 200,                # 0-255
@@ -29,7 +29,8 @@ DEFAULTS = {
     "flip": True,                     # rotate picture 180 deg (right for the case; not on the settings page)
     "refresh_minutes": 10,
     "alerts": True,                   # official weather alerts (United States only)
-    "sound": {"clicks": True, "chime": True, "night": False},   # night: chime during quiet hours too
+    # night: chime during quiet hours too. lightning: chime when lightning first comes within 15 miles
+    "sound": {"clicks": True, "chime": True, "night": False, "lightning": False},
 }
 
 _lock = threading.Lock()
@@ -51,10 +52,13 @@ def _merge(base, over):
 def _upgrade(saved):
     """Settings are saved in full, so a new default never reaches a station that has saved any.
     Where one should, apply it here, once. Returns True if anything changed."""
-    if saved.get("schema", 1) >= 2:
-        return False
-    saved.update(schema=2, flip=DEFAULTS["flip"], rotate_seconds=DEFAULTS["rotate_seconds"])      # 1.3.0
-    return True
+    was = saved.get("schema", 1)
+    if was < 2:
+        saved.update(flip=DEFAULTS["flip"], rotate_seconds=DEFAULTS["rotate_seconds"])            # 1.3.0
+    if was < 3 and isinstance(saved.get("screens"), list) and "storm" not in saved["screens"]:
+        saved["screens"].append("storm")                                                          # 1.5.0
+    saved["schema"] = DEFAULTS["schema"]
+    return was < DEFAULTS["schema"]
 
 
 def _save():

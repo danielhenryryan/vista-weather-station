@@ -1,10 +1,11 @@
 """Every screen is a function(data, cfg, ctx) -> 128x64 mode '1' image."""
 import datetime as dt
+import math
 import os
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import alerts, icons, weather
+from . import alerts, icons, lightning, weather
 
 W, H = 128, 64
 _F = os.path.join(os.path.dirname(__file__), "fonts")
@@ -259,6 +260,80 @@ def indoor(data, cfg, ctx):
     return im
 
 
+def _first(d, x, y, options, maxw):
+    """Draw the first of options that fits maxw in the small font."""
+    for text in options[:-1]:
+        if d.textlength(text, font=SMALL) <= maxw:
+            return _text(d, x, y, text)
+    return _text(d, x, y, options[-1])
+
+
+def storm(data, cfg, ctx):
+    """Lightning on a map with the station in the middle and north up, and what it is doing."""
+    im, d = _new()
+    s = ctx.get("lightning") or {"ok": False, "covered": True, "dots": [], "count": 0}
+    imp = cfg["units"] == "imperial"
+    unit, per = ("mi", 1.609344) if imp else ("km", 1.0)
+    full = lightning.RANGE_KM
+    # zoom in once the nearest lightning is well inside the inner ring
+    zoom = full / 3 if s.get("nearest") is not None and s["nearest"] <= full / 4 else full
+    cx, cy, r = 27, 32, 26
+    for i in range(72):                             # dotted rings: the edge of the map, and halfway
+        a = math.radians(i * 5)
+        d.point((round(cx + r * math.sin(a)), round(cy - r * math.cos(a))), fill=1)
+        if i % 2 == 0:
+            d.point((round(cx + r / 2 * math.sin(a)), round(cy - r / 2 * math.cos(a))), fill=1)
+    for km, brg, age in sorted(s["dots"], key=lambda q: -q[2]):
+        if km > zoom:
+            continue
+        a = math.radians(brg)
+        x, y = round(cx + km / zoom * r * math.sin(a)), round(cy - km / zoom * r * math.cos(a))
+        if age <= 300:                              # the last five minutes stand out
+            d.rectangle([x, y, x + 1, y + 1], fill=1)
+        elif (x + y) % 2 == 0:
+            d.point((x, y), fill=1)
+    d.rectangle([cx - 2, cy - 2, cx + 2, cy + 2], fill=0)
+    d.line([cx - 2, cy, cx + 2, cy], fill=1)        # the station
+    d.line([cx, cy - 2, cx, cy + 2], fill=1)
+    d.rectangle([cx - 2, cy - r - 1, cx + 3, cy - r + 6], fill=0)
+    _text(d, cx + 1, cy - r, "N", SMALL, "m")
+    x0, room = 58, W - 58 - 1
+    rng = "%d %s" % (round(zoom / per / 10.0) * 10, unit)
+
+    def dist(km):
+        v = km / per
+        return "Under 5 %s" % unit if v < 5 else "%d %s" % (round(v / 5.0) * 5 if v >= 20 else round(v), unit)
+
+    if not s.get("ok"):
+        im.paste(icons.bolt(13), (x0, 3))
+        _text(d, x0 + 12, 5, "Lightning", SMALL)
+        _dashes(d, 20, x0, W - 3)
+        for i, line in enumerate(("Not covered", "here") if not s.get("covered", True) else ("No data", "right now")):
+            _text(d, x0, 26 + i * 12, line)
+        return im
+    if s.get("nearest") is None:
+        im.paste(icons.bolt(13), (x0, 3))
+        _text(d, x0 + 12, 5, "All clear", SMALL)
+        _dashes(d, 20, x0, W - 3)
+        _text(d, x0, 25, "No lightning")
+        _first(d, x0, 36, ["within " + rng, "in " + rng], room)
+        when = weather.thunder_at(data)
+        if when:
+            _text(d, x0, 51, "Storms now" if when == "now" else "Storms ~" + _hour(when, cfg))
+        return im
+    im.paste(icons.bolt(13), (x0, 2))
+    _fit(d, x0 + 11, 2, [dist(s["nearest"]), dist(s["nearest"]).replace("Under ", "<")], room - 11)
+    _text(d, x0 + 11, 13, "to the " + weather.compass(s["bearing"]))
+    _dashes(d, 25, x0, W - 3)
+    _text(d, x0, 29, "%d %s" % (s["count"], "flash" if s["count"] == 1 else "flashes"))
+    _text(d, x0, 40, {"closer": "Approaching", "away": "Moving away", "steady": "Staying put"}.get(s.get("trend"), "in 10 min"))
+    if s.get("eta_min"):
+        _first(d, x0, 52, ["About %d min" % s["eta_min"], "~%d min" % s["eta_min"]], room)
+    else:
+        _text(d, x0, 52, "Map: " + rng)
+    return im
+
+
 def _wrap(d, text, font, maxw, max_lines=2):
     lines, cur = [], ""
     for word in str(text).split():
@@ -297,7 +372,8 @@ def alert(data, cfg, ctx):
 
 
 SCREENS = {"alert": alert, "current": current, "details": details, "hourly": hourly, "daily": daily,
-           "sun_moon": sun_moon, "precip": precip, "wind": wind, "clock": clock, "indoor": indoor}
+           "sun_moon": sun_moon, "precip": precip, "wind": wind, "clock": clock, "indoor": indoor,
+           "storm": storm}
 
 
 # ---------------------------------------------------------------- system screens

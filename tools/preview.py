@@ -5,13 +5,13 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from PIL import Image
 
-from vista import alerts, config, screens, weather
+from vista import alerts, config, lightning, screens, weather
 
 out = sys.argv[1] if len(sys.argv) > 1 else "preview.png"
 data, cfg = weather.demo(), config.DEFAULTS
 data["alerts"] = alerts.demo()
 names = list(screens.SCREENS)
-frames = [screens.render(n, data, cfg, {}) for n in names]
+frames = [screens.render(n, data, cfg, {"lightning": lightning.demo()}) for n in names]
 frames.append(screens.message("Update", ["Install version 1.2.0?", "", "Middle button = install", "Left or right = cancel"]))
 frames.append(screens.message("Wi-Fi setup", ["Join Wi-Fi: Vista-Setup", "Password: hknrtvxyza", "then open on your phone", "http://10.42.0.1"]))
 cols, scale, gap = 2, 4, 6

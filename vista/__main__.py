@@ -27,11 +27,11 @@ def main():
 
 def selfcheck():
     """Used on a new version before it replaces the running one. Any exception fails the update."""
-    from . import alerts, config, display, screens, sound, splash, transition, update, weather, wifi    # noqa: F401
+    from . import alerts, config, display, lightning, screens, sound, splash, transition, update, weather, wifi  # noqa: F401
     data = weather.demo()
     data["alerts"] = alerts.demo()
     for name in screens.SCREENS:
-        im = screens.render(name, data, config.DEFAULTS, {})
+        im = screens.render(name, data, config.DEFAULTS, {"lightning": lightning.demo()})
         assert im.size == (display.W, display.H) and im.mode == "1", name
     assert display._selftest()
     for t in range(int(splash.LOOP)):

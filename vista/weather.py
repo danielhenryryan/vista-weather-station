@@ -116,6 +116,18 @@ def fetch(cfg):
     }
 
 
+def thunder_at(data):
+    """When thunderstorms are first in the forecast: "now", a time within the next six hours, or None."""
+    if not data:
+        return None
+    if int(data.get("code") or 0) >= 95:
+        return "now"
+    for h in data.get("hourly") or []:
+        if int(h.get("code") or 0) >= 95:
+            return h["time"]
+    return None
+
+
 def demo():
     """Fixed sample data, so screens can be drawn with no network."""
     base = dt.datetime.now().replace(hour=9, minute=41, second=0, microsecond=0)

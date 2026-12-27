@@ -213,6 +213,15 @@ _G = {
 }
 
 
+def bolt(h=13):
+    """A small lightning bolt, h pixels tall."""
+    w = round(h * 0.62)
+    im = Image.new("1", (w, h), 0)
+    k = lambda x, y: (round(x * (w - 1)), round(y * (h - 1)))
+    ImageDraw.Draw(im).polygon([k(.62, 0), k(.1, .56), k(.46, .56), k(.3, 1), k(.95, .38), k(.56, .38), k(.86, 0)], fill=1)
+    return im
+
+
 def glyph(name):
     rows = _G[name]
     im = Image.new("1", (len(rows[0]), len(rows)), 0)

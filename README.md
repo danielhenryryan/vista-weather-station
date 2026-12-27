@@ -3,6 +3,12 @@
 Raspberry Pi Zero 2 W + Waveshare 2.42" OLED (SSD1309, 128x64) + three buttons.
 Weather comes from Open-Meteo (free, no account or API key). Settings are changed from a phone.
 
+The Storm Tracker screen maps lightning within 150 miles, with the station in the middle and north
+up, and says how far the nearest is and whether it is coming closer. The flashes come from NOAA's
+GOES satellites (free, no account, the Americas only), are about a minute old, and are placed to
+within about 5 miles, so treat it as a heads-up and not as a safety device. It uses about 50 MB of
+data a day when the sky is quiet and up to 90 MB an hour while lightning is within 75 miles.
+
 ## 1. Flash the SD card
 
 Raspberry Pi Imager -> **Raspberry Pi OS Lite (64-bit)**. In the settings (gear / "Edit settings"):

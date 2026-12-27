@@ -8,7 +8,7 @@ import traceback
 
 from PIL import Image
 
-from . import alerts, buttons, config, screens, sensors, sound, splash, transition, update, weather, wifi
+from . import alerts, buttons, config, lightning, screens, sensors, sound, splash, transition, update, weather, wifi
 from .display import Display, H, W
 
 SHIFT = [(0, 0), (1, 0), (1, 1), (0, 1)]     # slow 1-pixel drift to spread OLED wear
@@ -28,6 +28,8 @@ class App:
         self.way = transition.NEXT     # which way the next change of screen moves
         self.updater = weather.Updater(config.get, use_demo=demo)
         self.sound = sound.Sound()
+        self.lightning = lightning.Tracker(config.get, self._storm_wanted, self._thunder, use_demo=demo)
+        self._was_close = 0.0          # when lightning was last close by; 0 = not lately
         self.offer = None              # (version, until): a downloaded update waiting for the middle button
         self.restart = False           # leave the main loop so the service starts the new version
         self._chimed = set()           # urgent alerts already announced
@@ -114,6 +116,31 @@ class App:
         self.idx, self.last_switch, self.hold_until = 0, mono, mono + 30
         self.wake_until = mono + 120
         if cfg["sound"]["chime"] and (cfg["sound"]["night"] or not self._night_now):
+            self.sound.chime()
+
+    # ------------------------------------------------------------ lightning
+    def _storm_wanted(self):
+        cfg = config.get()
+        return "storm" in cfg["screens"] or cfg["sound"]["lightning"]
+
+    def _thunder(self):
+        """The hour thunderstorms are first forecast, within the next six, or None."""
+        return weather.thunder_at(self.updater.data)
+
+    def _lightning_near(self, cfg, names):
+        """Jump to the storm screen, and chime if asked to, when lightning first comes close."""
+        mono = time.monotonic()
+        if not self.lightning.summary()["close"]:
+            if self._was_close and mono - self._was_close > 1800:      # a new storm can announce itself
+                self._was_close = 0.0
+            return
+        first, self._was_close = not self._was_close, mono
+        if not first:
+            return
+        self.wake_until = mono + 120
+        if "storm" in names:
+            self.idx, self.last_switch, self.hold_until = names.index("storm"), mono, mono + 30
+        if cfg["sound"]["lightning"] and (cfg["sound"]["night"] or not self._night_now):
             self.sound.chime()
 
     # ------------------------------------------------------------ updates
@@ -263,6 +290,8 @@ class App:
             return screens.message(config.NAME, ["Getting the weather...", "", (err or "")[:26], (err or "")[26:52]])
         self._announce(cfg, data)
         names = self._names(cfg, data)
+        if self._storm_wanted():
+            self._lightning_near(cfg, names)
         if cfg["rotate"] and not self.paused and mono >= self.hold_until and \
                 mono - self.last_switch >= cfg["rotate_seconds"]:
             self.idx += 1
@@ -272,6 +301,8 @@ class App:
         self.key = names[self.idx]
         try:
             ctx = {"indoor": self.indoor, "alerts": self._alerts(cfg, data), "tick": mono // 5}
+            if names[self.idx] == "storm":
+                ctx["lightning"] = self.lightning.summary()
             if self.key == "alert" and ctx["alerts"]:       # it pages through several alerts
                 self.key += str(int(ctx["tick"]) % len(ctx["alerts"]))
             return screens.render(names[self.idx], data, cfg, ctx)
@@ -312,6 +343,7 @@ class App:
         except ValueError:                  # not on the main thread
             pass
         self.updater.start()
+        self.lightning.start()
         self._buttons = buttons.start(self.press_physical, self.down)
         threading.Thread(target=self._net_watch, daemon=True).start()
         last_bytes, last_sensor, started = None, 0.0, time.monotonic()
@@ -322,6 +354,9 @@ class App:
                 cfg = config.get()
                 if cfg["location"] != self._last_cfg["location"] or cfg["units"] != self._last_cfg["units"]:
                     self.updater.refresh()
+                if cfg["location"] != self._last_cfg["location"] or \
+                        ("storm" in cfg["screens"]) != ("storm" in self._last_cfg["screens"]):
+                    self.lightning.refresh()
                 if self.display.flip != cfg["flip"]:
                     self.display.flip = cfg["flip"]
                     last_bytes = None           # redraw now, not at the next change
